@@ -1,3 +1,5 @@
+import csv
+import numpy as np
 import torch
 from collections import OrderedDict
 from os import path as osp
@@ -12,6 +14,28 @@ from .base_model import BaseModel
 import torch.nn.functional as F
 from basicsr.archs.pwcnet import PWCNet
 import math
+
+REPO_ROOT = osp.abspath(osp.join(osp.dirname(__file__), osp.pardir, osp.pardir))
+DEFAULT_ALIGN_WEIGHTS = 'experiments/pretrained_models/pwcnet/network-default.pytorch'
+
+
+def resolve_align_weights(opt):
+    """Path of the PWC-Net weights used to align outputs with the (unaligned) GT frames.
+
+    Set ``path: pretrain_network_align`` in the YAML to override; relative paths are resolved against the repo root.
+    """
+    path = opt['path'].get('pretrain_network_align') or DEFAULT_ALIGN_WEIGHTS
+    path = osp.expanduser(path)
+    if not osp.isabs(path):
+        path = osp.join(REPO_ROOT, path)
+    if not osp.isfile(path):
+        raise FileNotFoundError(
+            f'PWC-Net weights not found at {path}. Download sniklaus/pytorch-pwc network-default.pytorch '
+            '(http://content.sniklaus.com/github/pytorch-pwc/network-default.pytorch) there, or set '
+            'path: pretrain_network_align in the YAML.')
+    return path
+
+
 @MODEL_REGISTRY.register()
 class SRModel(BaseModel):
     """Base SR model for single image super-resolution."""
@@ -23,8 +47,7 @@ class SRModel(BaseModel):
         self.net_g = build_network(opt['network_g'])
         self.net_g = self.model_to_device(self.net_g)
         self.print_network(self.net_g)
-        self.align_net = PWCNet(load_pretrained=True,weights_path='/home/diandian/Diandian/DD/basicsr/basicsr/network-default.pytorch'
-                                )
+        self.align_net = PWCNet(load_pretrained=True, weights_path=resolve_align_weights(self.opt))
         # load pretrained models
         load_path = self.opt['path'].get('pretrain_network_g', None)
         if load_path is not None:
@@ -100,22 +123,19 @@ class SRModel(BaseModel):
         loss_dict = OrderedDict()
         # pixel loss
         if self.cri_pix:
-            #for focalnet
-            # gt_hal = F.interpolate(self.gt, scale_factor=0.5, mode='bilinear')
-            # gt_qua =F.interpolate(self.gt, scale_factor=0.25, mode='bilinear')
-            # aligned_pred_quad,mask_quad,_ = self.align_net(gt_qua,self.output[0],scale=1.0)
-            # aligned_pred_half,mask_half,_=self.align_net(gt_hal,self.output[1],scale=1.0)
-            # aligned_pred,mask,_=self.align_net(self.gt,self.output[2],scale=1.0)
-            # #
-            # #
-            # l_pix_1 = self.cri_pix(self.output[0], gt_qua)
-            # l_pix_2 = self.cri_pix(self.output[1], gt_hal)
-            # l_pix_3 = self.cri_pix(self.output[2], self.gt)
-            # l_pix = l_pix_2+l_pix_3+l_pix_1
-            #for others
-            aligned_pred,mask,_=self.align_net(self.gt,self.output,scale=1.0)
-            l_pix = self.cri_pix(self.output*mask, aligned_pred*mask)
-            # l_pix = self.cri_pix(self.output, self.gt)
+            # The GT is an adjacent clean frame, not pixel-aligned: warp it onto the prediction with PWC-Net and
+            # compare only where the warp is valid (mask).
+            # Multi-scale archs (ConvIR, FocalNet) return [1/4, 1/2, full] outputs in training mode: sum the aligned,
+            # masked L1 over every scale against the GT resized to that scale.
+            outputs = self.output if isinstance(self.output, (list, tuple)) else [self.output]
+            l_pix = 0
+            for out in outputs:
+                gt = self.gt
+                if out.shape[-2:] != gt.shape[-2:]:
+                    gt = F.interpolate(gt, size=out.shape[-2:], mode='bilinear', align_corners=False)
+                aligned_pred, mask, _ = self.align_net(gt, out, scale=1.0)
+                l_pix = l_pix + self.cri_pix(out * mask, aligned_pred * mask)
+            self.output = outputs[-1]
             l_total += l_pix
             loss_dict['l_pix'] = l_pix
         # perceptual loss
@@ -216,15 +236,22 @@ class SRModel(BaseModel):
         # self.output = torch.flip(self.output,dims=[-1])
         # self.output = self.output.to(self.gt.device)
         # self.output  = (self.output+self.o_opt)/2
+        # Archs that downsample without padding internally (e.g. Restormer, /8) need H, W to be multiples of
+        # val.pad_multiple: reflect-pad the input and crop the output back.
+        pad_multiple = self.opt.get('val', {}).get('pad_multiple', 1) or 1
+        h, w = self.lq.shape[-2:]
+        pad_h, pad_w = (-h) % pad_multiple, (-w) % pad_multiple
+        lq = F.pad(self.lq, (0, pad_w, 0, pad_h), mode='reflect') if pad_h or pad_w else self.lq
         if hasattr(self, 'net_g_ema'):
             self.net_g_ema.eval()
             with torch.no_grad():
-                self.output = self.net_g_ema(self.lq)
+                self.output = self.net_g_ema(lq)
         else:
             self.net_g.eval()
             with torch.no_grad():
-                self.output = self.net_g(self.lq)
+                self.output = self.net_g(lq)
             self.net_g.train()
+        self.output = self.output[..., :h * self.opt['scale'], :w * self.opt['scale']]
 
     def test_selfensemble(self):
         # TODO: to be tested
@@ -293,6 +320,8 @@ class SRModel(BaseModel):
             self.metric_results = {metric: 0 for metric in self.metric_results}
 
         metric_data = dict()
+        # per-image rows: name, mask coverage and every metric (also written to CSV in test mode)
+        per_image = []
         if use_pbar:
             pbar = tqdm(total=len(dataloader), unit='image')
 
@@ -328,10 +357,12 @@ class SRModel(BaseModel):
                                                  f'{img_name}_{self.opt["name"]}.png')
                 imwrite(w_img, save_img_path)
 
+            row = {'img': img_name, 'mask_frac': visuals['mask_frac']}
             if with_metrics:
                 # calculate metrics
                 for name, opt_ in self.opt['val']['metrics'].items():
-                    self.metric_results[name] += calculate_metric(metric_data, opt_)
+                    row[name] = float(calculate_metric(metric_data, opt_))
+            per_image.append(row)
             if use_pbar:
                 pbar.update(1)
                 pbar.set_description(f'Test {img_name}')
@@ -339,12 +370,38 @@ class SRModel(BaseModel):
             pbar.close()
 
         if with_metrics:
+            # Metrics compare output*mask with warped_gt*mask. When PWC-Net leaves (almost) no valid pixels, MSE is 0:
+            # PSNR = inf and SSIM ~ 1. Average over finite values only, and report how many images were affected.
             for metric in self.metric_results.keys():
-                self.metric_results[metric] /= (idx + 1)
+                vals = np.array([r[metric] for r in per_image], dtype=np.float64)
+                finite = np.isfinite(vals)
+                self.metric_results[metric] = float(vals[finite].mean()) if finite.any() else float('nan')
                 # update the best metric result
                 self._update_best_metric_result(dataset_name, metric, self.metric_results[metric], current_iter)
 
             self._log_validation_metric_values(current_iter, dataset_name, tb_logger)
+            self._log_mask_stats(dataset_name, per_image)
+
+        if not self.opt['is_train'] and per_image:
+            self._write_per_image_csv(dataset_name, per_image)
+
+    def _log_mask_stats(self, dataset_name, per_image):
+        min_frac = self.opt['val'].get('min_mask_frac', 0.5)
+        fracs = np.array([r['mask_frac'] for r in per_image])
+        n_nonfinite = sum(1 for r in per_image if any(
+            isinstance(v, float) and not math.isfinite(v) for k, v in r.items() if k not in ('img', 'mask_frac')))
+        get_root_logger().info(
+            f'Mask stats {dataset_name}: {len(per_image)} images, mask_frac mean {fracs.mean():.4f} '
+            f'min {fracs.min():.4f}; {int((fracs < min_frac).sum())} below {min_frac}; '
+            f'{n_nonfinite} with a non-finite metric (excluded from the means above)')
+
+    def _write_per_image_csv(self, dataset_name, per_image):
+        csv_path = osp.join(self.opt['path']['results_root'], f'metrics_{dataset_name}.csv')
+        with open(csv_path, 'w', newline='') as f:
+            writer = csv.DictWriter(f, fieldnames=list(per_image[0].keys()))
+            writer.writeheader()
+            writer.writerows(per_image)
+        get_root_logger().info(f'Per-image metrics written to {csv_path}')
 
     def _log_validation_metric_values(self, current_iter, dataset_name, tb_logger):
         log_str = f'Validation {dataset_name}\n'
@@ -367,6 +424,7 @@ class SRModel(BaseModel):
         # if self.align_net.device!=self.output.device:
         self.align_net =self.align_net.to(self.output.device)
         align_gt,mask,_  =self.align_net(self.gt,self.output)
+        out_dict['mask_frac'] = mask.float().mean().item()  # fraction of pixels where the GT warp is valid
         self.output_nomask = self.output
         self.output=self.output*mask
         self.gt = align_gt*mask

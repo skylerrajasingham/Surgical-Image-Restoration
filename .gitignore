@@ -16,8 +16,8 @@ basicsr/version.py
 
 # BasicSR outputs
 experiments
-results/
-tb_logger/
+results
+tb_logger
 wandb/
 
 # Data and weights

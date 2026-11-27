@@ -283,7 +283,7 @@ class PWCNet(torch.nn.Module):
             if weights_path is None:
                 raise Exception
             else:
-                weights_dict = torch.load(weights_path)
+                weights_dict = torch.load(weights_path, map_location='cpu')  # moved to the model's device later
                 self.net.load_state_dict({strKey.replace('module', 'net'): tenWeight for strKey, tenWeight
                                           in weights_dict.items()})
 

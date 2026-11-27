@@ -6,6 +6,17 @@ import lpips
 from basicsr.metrics.metric_util import reorder_image, to_y_channel
 from basicsr.utils.color_util import rgb2ycbcr_pt
 from basicsr.utils.registry import METRIC_REGISTRY
+_LPIPS_NET = None
+
+
+def _get_lpips_net():
+    """Build the LPIPS AlexNet once and reuse it (building it per image dominated test time)."""
+    global _LPIPS_NET
+    if _LPIPS_NET is None:
+        _LPIPS_NET = lpips.LPIPS(net='alex', verbose=False).cuda().eval()
+    return _LPIPS_NET
+
+
 @METRIC_REGISTRY.register()
 def calculate_lpips(img, img2, crop_border, input_order='HWC', test_y_channel=False, **kwargs):
     """Calculate PSNR (Peak Signal-to-Noise Ratio).
@@ -39,11 +50,11 @@ def calculate_lpips(img, img2, crop_border, input_order='HWC', test_y_channel=Fa
 
     img = img.astype(np.float64)
     img2 = img2.astype(np.float64)
-    fn = lpips.LPIPS(net='alex').cuda()
-    i1 =lpips.im2tensor(img).cuda()
-    i2 = lpips.im2tensor(img2).cuda()
-    ret = fn(i1,i2).data.cpu().numpy()[0][0][0][0]
-    print(ret)
+    fn = _get_lpips_net()
+    with torch.no_grad():
+        i1 = lpips.im2tensor(img).cuda()
+        i2 = lpips.im2tensor(img2).cuda()
+        ret = fn(i1, i2).data.cpu().numpy()[0][0][0][0]
     # mse = np.mean((img - img2)**2)
     # if mse == 0:
     #     # return float('inf')
