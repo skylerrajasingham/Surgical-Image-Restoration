@@ -1,0 +1,49 @@
+# Train-subset sweep (datasets/SurgClean_AllInOne/train_eval, 193 train pairs with the val task mix) for
+# train-vs-val fit curves (scripts/analysis/plot_fit_curves.py). Same protocol as the val sweep.
+# Override name / path:pretrain_network_g / path:param_key_g with --force_yml (see scripts/slurm/test_allinone.sbatch).
+# Metrics are computed after aligning the GT to the output with PWC-Net (masked), as in training/validation.
+name: train_eval_sweep_identity
+suffix: ~  # add suffix to saved images
+model_type: SRModel
+scale: 1
+crop_border: ~
+num_gpu: 1  # set num_gpu: 0 for cpu mode
+manual_seed: 0
+
+datasets:  # run in sorted key order
+  test_1_train_eval:  # key must not start with "train" (BasicSR treats that as a training loader)
+    name: train_eval_all
+    type: PairedImageDataset
+    dataroot_gt: datasets/SurgClean_AllInOne/train_eval/gt
+    dataroot_lq: datasets/SurgClean_AllInOne/train_eval/input
+    io_backend:
+      type: disk
+
+# network structures (must match the training config)
+network_g:
+  type: Identity
+
+val:
+  save_img: false
+  suffix: ~  # add suffix to saved images, if None, use exp name
+
+  metrics:
+    psnr: # metric name, can be arbitrary
+      type: calculate_psnr
+      crop_border: 0
+      test_y_channel: false
+    ssim:
+      type: calculate_ssim
+      crop_border: 0
+      test_y_channel: false
+    lpips:
+      type: calculate_lpips
+      crop_border: 0
+      test_y_channel: false
+    l1:  # masked L1 in [0,1]: same quantity as the full-scale training loss term
+      type: calculate_l1
+      crop_border: 0
+
+# path
+path:
+  pretrain_network_g: ~

@@ -1,0 +1,149 @@
+# Task-balanced variant of train_convir_v2_allinone.yml: identical except name and task_sampling (alpha=0.0).
+# p_task ~ n_task ** alpha (basicsr/data/data_sampler.py TaskBalancedSampler); alpha=1 = natural mix (v2).
+# All-in-one ConvIR v2: the baseline config plus the fixes for the BatchNorm problems found on 2026-11-26.
+#  - model_ema: authors' BasicSR version (parameters only; params_ema keeps BN at init 0/1). The buffer-copy fix was
+#    tried and reverted on 2026-11-27: it changed test PSNR by <= 0.1 dB (results/analysis_convir/bn_diag.md).
+#  - grad_clip_norm and bn_var_max logging, because the baseline's BN running_var diverged (3 at 10k, inf at 180k).
+#  - validation also logs n_broken and *_clean metrics; select checkpoints by those, not by the masked means.
+#  - 100k iters: val-selected baseline checkpoint was 70k (results/analysis_convir/ckpt_selection.md); val every 5k.
+# Data: datasets/SurgClean_AllInOne (scripts/data_preparation/make_surgclean_allinone.py; size-mismatched pairs excluded).
+# Hyper-parameters follow the authors' per-task config (options/train/convir/convir.yaml).
+# ConvIR returns [1/4, 1/2, full] outputs in training mode; SRModel sums the aligned L1 over all three scales.
+# general settings
+name: allinone_convir_v2_bal00
+model_type: SRModel
+scale: 1
+num_gpu: 1  # set num_gpu: 0 for cpu mode
+manual_seed: 10
+
+# dataset and data loader settings
+datasets:
+  train:
+    name: SurgClean_AllInOne_train
+    type: PairedImageDataset
+    dataroot_gt: datasets/SurgClean_AllInOne/train/gt
+    dataroot_lq: datasets/SurgClean_AllInOne/train/input
+    filename_tmpl: '{}'
+    io_backend:
+      type: disk
+
+    gt_size: 256
+    use_hflip: true
+    use_rot: true
+
+    # data loader
+    num_worker_per_gpu: 6
+    batch_size_per_gpu: 2
+    dataset_enlarge_ratio: 100
+    prefetch_mode: ~
+    task_sampling:
+      alpha: 0.0  # 1 = natural mix (60/35/5%), 0 = equal share per task
+
+  # one val set per degradation so each task gets its own curve
+  val_defog:
+    name: val_defog
+    type: PairedImageDataset
+    dataroot_gt: datasets/SurgClean_AllInOne/val/Defog/gt
+    dataroot_lq: datasets/SurgClean_AllInOne/val/Defog/input
+    io_backend:
+      type: disk
+  val_desmoke:
+    name: val_desmoke
+    type: PairedImageDataset
+    dataroot_gt: datasets/SurgClean_AllInOne/val/Desmoke/gt
+    dataroot_lq: datasets/SurgClean_AllInOne/val/Desmoke/input
+    io_backend:
+      type: disk
+  val_desplash:
+    name: val_desplash
+    type: PairedImageDataset
+    dataroot_gt: datasets/SurgClean_AllInOne/val/Desplash/gt
+    dataroot_lq: datasets/SurgClean_AllInOne/val/Desplash/input
+    io_backend:
+      type: disk
+
+# network structures
+network_g:
+  type: ConvIR
+  num_res: 16  # default (ConvIR-L); pads to a multiple of 64 internally at eval time
+
+# path
+path:
+  pretrain_network_g: ~
+  strict_load_g: true
+  resume_state: ~
+  # pretrain_network_align: PWC-Net weights; default experiments/pretrained_models/pwcnet/network-default.pytorch
+
+# training settings
+train:
+  ema_decay: 0.999
+  optim_g:
+    type: Adam
+    lr: !!float 1e-4
+    weight_decay: 0
+    betas: [0.9, 0.99]
+
+  scheduler:
+    type: MultiStepLR
+    milestones: [200000]
+    gamma: 0.5
+
+  total_iter: 100000
+  warmup_iter: -1  # no warm up
+  grad_clip_norm: ~  # max global grad norm (~ = off); set after the smoke test shows typical grad_norm values
+  # v2 loss (adopted 2026-11-28 from the capacity-vs-loss diagnosis, = diag run percep_001):
+  # fixed alignment target + valid-pixel normalisation + light VGG perceptual term
+  align_mode: input
+  mask_norm: true
+
+  # losses (aligned + masked against the PWC-Net-warped GT, summed over the 3 output scales)
+  pixel_opt:
+    type: L1Loss
+    loss_weight: 1.0
+    reduction: mean
+  # VGG perceptual loss on the same aligned, masked full-scale target as the L1 (SRModel.optimize_parameters)
+  perceptual_opt:
+    type: PerceptualLoss
+    layer_weights:
+      'conv3_4': 1.0
+      'conv4_4': 1.0
+    vgg_type: vgg19
+    use_input_norm: true
+    range_norm: false
+    perceptual_weight: 0.01
+    style_weight: 0
+    criterion: l1
+
+# validation settings
+val:
+  val_freq: !!float 5e3
+  save_img: false
+  broken_mae: 60         # output counts as broken when mean |output - input| > this (0-255)
+  clean_mask_frac: 0.9   # *_clean metrics: images with mask_frac >= this and not broken
+
+  metrics:
+    l1:  # masked L1 in [0,1]
+      type: calculate_l1
+      crop_border: 0
+    psnr: # metric name, can be arbitrary
+      type: calculate_psnr
+      crop_border: 0
+      test_y_channel: false
+    ssim:
+      type: calculate_ssim
+      crop_border: 0
+      test_y_channel: false
+
+# logging settings
+logger:
+  print_freq: 100
+  save_checkpoint_freq: !!float 1e4
+  use_tb_logger: true
+  wandb:
+    project: ~
+    resume_id: ~
+
+# dist training settings
+dist_params:
+  backend: nccl
+  port: 29500

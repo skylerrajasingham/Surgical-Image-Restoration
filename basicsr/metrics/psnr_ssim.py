@@ -49,6 +49,22 @@ def calculate_psnr(img, img2, crop_border, input_order='HWC', test_y_channel=Fal
 
 
 @METRIC_REGISTRY.register()
+def calculate_l1(img, img2, crop_border, input_order='HWC', **kwargs):
+    """Mean absolute error in [0, 1] units (images in [0, 255]).
+
+    SRModel passes output*mask and warped_gt*mask, so masked-out pixels are 0 in both and this equals the full-scale
+    term of the training loss (L1Loss, reduction='mean', on out*mask vs aligned*mask): a val/eval "loss".
+    """
+    assert img.shape == img2.shape, (f'Image shapes are different: {img.shape}, {img2.shape}.')
+    img = reorder_image(img, input_order=input_order).astype(np.float64)
+    img2 = reorder_image(img2, input_order=input_order).astype(np.float64)
+    if crop_border != 0:
+        img = img[crop_border:-crop_border, crop_border:-crop_border, ...]
+        img2 = img2[crop_border:-crop_border, crop_border:-crop_border, ...]
+    return float(np.mean(np.abs(img - img2)) / 255.)
+
+
+@METRIC_REGISTRY.register()
 def calculate_psnr_pt(img, img2, crop_border, test_y_channel=False, **kwargs):
     """Calculate PSNR (Peak Signal-to-Noise Ratio) (PyTorch version).
 

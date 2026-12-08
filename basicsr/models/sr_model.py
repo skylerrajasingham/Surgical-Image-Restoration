@@ -127,20 +127,52 @@ class SRModel(BaseModel):
             # compare only where the warp is valid (mask).
             # Multi-scale archs (ConvIR, FocalNet) return [1/4, 1/2, full] outputs in training mode: sum the aligned,
             # masked L1 over every scale against the GT resized to that scale.
+            # Diagnostic options (capacity-vs-loss study; defaults = the authors' loss, unchanged):
+            #  train.align_mode: 'output' (flow from (gt, out), gradients through PWC-Net), 'output_detach' (same flow,
+            #    but estimated from out.detach() without grad, so the net cannot make itself easier to warp), 'input'
+            #    (flow from (gt, lq) once per batch: a fixed target independent of the output).
+            #  train.mask_norm: divide the masked L1 by the valid-pixel count instead of all pixels, so shrinking the
+            #    mask no longer lowers the loss.
+            align_mode = self.opt['train'].get('align_mode', 'output')
+            mask_norm = self.opt['train'].get('mask_norm', False)
             outputs = self.output if isinstance(self.output, (list, tuple)) else [self.output]
+            if align_mode == 'input':
+                with torch.no_grad():
+                    fixed_target, fixed_mask, _ = self.align_net(self.gt, self.lq, scale=1.0)
             l_pix = 0
             for out in outputs:
                 gt = self.gt
                 if out.shape[-2:] != gt.shape[-2:]:
                     gt = F.interpolate(gt, size=out.shape[-2:], mode='bilinear', align_corners=False)
-                aligned_pred, mask, _ = self.align_net(gt, out, scale=1.0)
-                l_pix = l_pix + self.cri_pix(out * mask, aligned_pred * mask)
+                if align_mode == 'output':
+                    aligned_pred, mask, _ = self.align_net(gt, out, scale=1.0)
+                elif align_mode == 'output_detach':
+                    with torch.no_grad():
+                        aligned_pred, mask, _ = self.align_net(gt, out.detach(), scale=1.0)
+                elif align_mode == 'input':
+                    aligned_pred, mask = fixed_target, fixed_mask
+                    if out.shape[-2:] != aligned_pred.shape[-2:]:
+                        aligned_pred = F.interpolate(aligned_pred, size=out.shape[-2:], mode='bilinear',
+                                                     align_corners=False)
+                        # a low-res pixel is valid only if every full-res pixel under it is
+                        mask = (F.adaptive_avg_pool2d(mask, out.shape[-2:]) > 0.999).float()
+                else:
+                    raise ValueError(f'Unknown train.align_mode: {align_mode}')
+                if mask_norm:
+                    l_pix = l_pix + self.cri_pix.loss_weight * (torch.abs(out - aligned_pred) * mask).sum() / (
+                        mask.sum() * out.shape[1] + 1e-6)
+                else:
+                    l_pix = l_pix + self.cri_pix(out * mask, aligned_pred * mask)
             self.output = outputs[-1]
             l_total += l_pix
             loss_dict['l_pix'] = l_pix
+            loss_dict['mask_frac'] = mask.detach().mean()  # full-scale valid fraction; falling = net shrinking mask
         # perceptual loss
         if self.cri_perceptual:
-            l_percep, l_style = self.cri_perceptual(self.output, self.gt)
+            # Against the same PWC-aligned, masked full-scale target as the L1 (the raw GT frame is not pixel-aligned).
+            if not self.cri_pix:
+                raise ValueError('perceptual_opt needs pixel_opt: it reuses the aligned target and mask of the L1.')
+            l_percep, l_style = self.cri_perceptual(self.output * mask, aligned_pred * mask)
             if l_percep is not None:
                 l_total += l_percep
                 loss_dict['l_percep'] = l_percep
@@ -149,9 +181,19 @@ class SRModel(BaseModel):
                 loss_dict['l_style'] = l_style
 
         l_total.backward()
+        # train.grad_clip_norm: clip the global grad norm (off when unset). The pre-clip norm is logged either way.
+        clip = self.opt['train'].get('grad_clip_norm')
+        grad_norm = torch.nn.utils.clip_grad_norm_(self.net_g.parameters(), clip if clip else float('inf'))
         self.optimizer_g.step()
 
         self.log_dict = self.reduce_loss_dict(loss_dict)
+        self.log_dict['grad_norm'] = grad_norm.item()
+        # Largest BatchNorm running_var: diverging activations show up here long before the loss notices
+        # (train-mode BN normalises them away). inf means the stats are already broken.
+        bn_vars = [m.running_var.max() for m in self.get_bare_model(self.net_g).modules()
+                   if isinstance(m, torch.nn.modules.batchnorm._BatchNorm) and m.running_var is not None]
+        if bn_vars:
+            self.log_dict['bn_var_max'] = torch.stack(bn_vars).max().item()
 
         if self.ema_decay > 0:
             self.model_ema(decay=self.ema_decay)
@@ -329,10 +371,15 @@ class SRModel(BaseModel):
             img_name = osp.splitext(osp.basename(val_data['lq_path'][0]))[0]
             self.feed_data(val_data)
             self.test()
+            # get_current_visuals() replaces self.gt with the GT warped onto the output; keep the raw pair for the
+            # alignment-failure penalty below
+            gt_raw, lq_raw = getattr(self, 'gt', None), self.lq
 
             visuals = self.get_current_visuals()
             sr_img = tensor2img([visuals['result']])
             w_img =  tensor2img([visuals['result_o']])
+            # mean |output - input| (0-255): a destroyed output (blown-out white / stripes / noise) is far from its input
+            out_mae = float(np.abs(w_img.astype(np.float32) - tensor2img([visuals['lq']]).astype(np.float32)).mean())
             metric_data['img'] = sr_img
             if 'gt' in visuals:
                 gt_img = tensor2img([visuals['gt']])
@@ -357,11 +404,14 @@ class SRModel(BaseModel):
                                                  f'{img_name}_{self.opt["name"]}.png')
                 imwrite(w_img, save_img_path)
 
-            row = {'img': img_name, 'mask_frac': visuals['mask_frac']}
+            row = {'img': img_name, 'mask_frac': visuals['mask_frac'], 'out_mae': out_mae}
             if with_metrics:
                 # calculate metrics
                 for name, opt_ in self.opt['val']['metrics'].items():
                     row[name] = float(calculate_metric(metric_data, opt_))
+                if gt_raw is not None:
+                    self._apply_align_fail_penalty(row, gt_raw, lq_raw)
+            del gt_raw, lq_raw
             per_image.append(row)
             if use_pbar:
                 pbar.update(1)
@@ -370,8 +420,9 @@ class SRModel(BaseModel):
             pbar.close()
 
         if with_metrics:
-            # Metrics compare output*mask with warped_gt*mask. When PWC-Net leaves (almost) no valid pixels, MSE is 0:
-            # PSNR = inf and SSIM ~ 1. Average over finite values only, and report how many images were affected.
+            # Metrics compare output*mask with warped_gt*mask. Images whose mask collapsed (would score PSNR ~inf, SSIM ~1)
+            # already carry the input's score (_apply_align_fail_penalty); unscorable pairs are NaN. Average the finite
+            # values and report the counts (_log_mask_stats).
             for metric in self.metric_results.keys():
                 vals = np.array([r[metric] for r in per_image], dtype=np.float64)
                 finite = np.isfinite(vals)
@@ -381,19 +432,84 @@ class SRModel(BaseModel):
 
             self._log_validation_metric_values(current_iter, dataset_name, tb_logger)
             self._log_mask_stats(dataset_name, per_image)
+            self._log_clean_metrics(current_iter, dataset_name, per_image, tb_logger)
 
         if not self.opt['is_train'] and per_image:
             self._write_per_image_csv(dataset_name, per_image)
 
+    def _apply_align_fail_penalty(self, row, gt_raw, lq):
+        """Penalise images whose GT->output warp collapsed (mask_frac < val.min_mask_frac, default 0.5).
+
+        With few valid pixels, output*mask and warped_gt*mask are mostly zeros, so the metrics come out near-perfect
+        (PSNR 35-57 dB or inf, SSIM ~1) and failures raise the mean. Such an image counts as an alignment failure and gets
+        the input's own score on it (GT warped onto the input, same metrics): no better than doing nothing. If the input's
+        warp also fails, the pair cannot be aligned for any method and its metrics are NaN (excluded, same for every
+        method). The authors'-protocol values are kept as <metric>_raw.
+        """
+        min_frac = self.opt['val'].get('min_mask_frac', 0.5)
+        metrics = self.opt['val']['metrics']
+        for name in metrics:
+            row[f'{name}_raw'] = row[name]
+        row['align_fail'], row['mask_in'] = 0, float('nan')
+        if row['mask_frac'] >= min_frac:
+            return
+        row['align_fail'] = 1
+        with torch.no_grad():
+            a_in, m_in, _ = self.align_net(gt_raw, lq)
+        row['mask_in'] = m_in.float().mean().item()
+        if row['mask_in'] < min_frac:
+            for name in metrics:
+                row[name] = float('nan')
+            return
+        data = {'img': tensor2img([(lq * m_in).detach().cpu()]), 'img2': tensor2img([(a_in * m_in).detach().cpu()])}
+        for name, opt_ in metrics.items():
+            row[name] = float(calculate_metric(data, opt_))
+
     def _log_mask_stats(self, dataset_name, per_image):
         min_frac = self.opt['val'].get('min_mask_frac', 0.5)
         fracs = np.array([r['mask_frac'] for r in per_image])
+        n_fail = sum(r.get('align_fail', 0) for r in per_image)
+        n_unscorable = sum(1 for r in per_image if r.get('align_fail', 0) and r['mask_in'] < min_frac)
         n_nonfinite = sum(1 for r in per_image if any(
-            isinstance(v, float) and not math.isfinite(v) for k, v in r.items() if k not in ('img', 'mask_frac')))
+            isinstance(v, float) and not math.isfinite(v)
+            for k, v in r.items() if k not in ('img', 'mask_frac', 'mask_in') and not k.endswith('_raw')))
         get_root_logger().info(
             f'Mask stats {dataset_name}: {len(per_image)} images, mask_frac mean {fracs.mean():.4f} '
-            f'min {fracs.min():.4f}; {int((fracs < min_frac).sum())} below {min_frac}; '
+            f'min {fracs.min():.4f}; {n_fail} alignment failures (mask < {min_frac}) scored as the input, '
+            f'{n_unscorable} of them unscorable (input warp also < {min_frac}); '
             f'{n_nonfinite} with a non-finite metric (excluded from the means above)')
+        if any('psnr_raw' in r for r in per_image):
+            raw = {m: np.array([r[f'{m}_raw'] for r in per_image], dtype=np.float64) for m in self.metric_results}
+            get_root_logger().info(
+                f'Authors\' protocol {dataset_name} (no failure penalty, finite only; rewards collapsed masks): ' +
+                ', '.join(f'{m} {v[np.isfinite(v)].mean():.4f}' for m, v in raw.items() if np.isfinite(v).any()))
+
+    def _log_clean_metrics(self, current_iter, dataset_name, per_image, tb_logger):
+        """Broken-output count and means over the clean subset (use these, not the masked means, to pick checkpoints).
+
+        The masked metrics reward broken outputs: PWC-Net cannot match them to the GT, the mask collapses and PSNR goes
+        to 35-57 dB or inf. Broken = mean |output - input| > val.broken_mae (default 60, 0-255). Clean = not broken and
+        mask_frac >= val.clean_mask_frac (default 0.9). Same rules as scripts/analysis/analyze_test_results.py.
+        """
+        broken_mae = self.opt['val'].get('broken_mae', 60)
+        clean_frac = self.opt['val'].get('clean_mask_frac', 0.9)
+        n_broken = sum(r['out_mae'] > broken_mae for r in per_image)
+        clean = [r for r in per_image if r['out_mae'] <= broken_mae and r['mask_frac'] >= clean_frac]
+        means = {}
+        for metric in self.metric_results:
+            vals = np.array([r[metric] for r in clean], dtype=np.float64)
+            vals = vals[np.isfinite(vals)]
+            means[metric] = float(vals.mean()) if vals.size else float('nan')
+        get_root_logger().info(
+            f'Clean subset {dataset_name}: {n_broken} broken outputs (mae > {broken_mae}), {len(clean)}/{len(per_image)} '
+            f'clean images (mask >= {clean_frac}): ' + ', '.join(f'{k} {v:.4f}' for k, v in means.items()))
+        if tb_logger:
+            tb_logger.add_scalar(f'metrics/{dataset_name}/n_broken', n_broken, current_iter)
+            tb_logger.add_scalar(f'metrics/{dataset_name}/n_clean', len(clean), current_iter)
+            tb_logger.add_scalar(f'metrics/{dataset_name}/n_align_fail',
+                                 sum(r.get('align_fail', 0) for r in per_image), current_iter)
+            for k, v in means.items():
+                tb_logger.add_scalar(f'metrics/{dataset_name}/{k}_clean', v, current_iter)
 
     def _write_per_image_csv(self, dataset_name, per_image):
         csv_path = osp.join(self.opt['path']['results_root'], f'metrics_{dataset_name}.csv')

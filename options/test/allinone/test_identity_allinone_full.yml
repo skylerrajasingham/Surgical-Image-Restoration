@@ -1,0 +1,66 @@
+# Identity (input) reference on the full test set (625 = official test incl. recovered cropped pairs).
+# "Do nothing" reference: score the degraded input itself against the GT with the same protocol as the models.
+# Metrics are computed after aligning the GT to the output with PWC-Net (masked), as in training/validation.
+name: test_allinone_full_identity
+suffix: ~  # add suffix to saved images
+model_type: SRModel
+scale: 1
+crop_border: ~
+num_gpu: 1  # set num_gpu: 0 for cpu mode
+manual_seed: 0
+
+datasets:  # run in sorted key order
+  test_1_all:
+    name: test_all
+    type: PairedImageDataset
+    dataroot_gt: datasets/SurgClean_AllInOne_full/test/gt
+    dataroot_lq: datasets/SurgClean_AllInOne_full/test/input
+    io_backend:
+      type: disk
+  test_2_defog:
+    name: test_defog
+    type: PairedImageDataset
+    dataroot_gt: datasets/SurgClean_AllInOne_full/test/Defog/gt
+    dataroot_lq: datasets/SurgClean_AllInOne_full/test/Defog/input
+    io_backend:
+      type: disk
+  test_3_desmoke:
+    name: test_desmoke
+    type: PairedImageDataset
+    dataroot_gt: datasets/SurgClean_AllInOne_full/test/Desmoke/gt
+    dataroot_lq: datasets/SurgClean_AllInOne_full/test/Desmoke/input
+    io_backend:
+      type: disk
+  test_4_desplash:
+    name: test_desplash
+    type: PairedImageDataset
+    dataroot_gt: datasets/SurgClean_AllInOne_full/test/Desplash/gt
+    dataroot_lq: datasets/SurgClean_AllInOne_full/test/Desplash/input
+    io_backend:
+      type: disk
+
+# network structures (must match the training config)
+network_g:
+  type: Identity
+
+val:
+  save_img: true
+  suffix: ~  # add suffix to saved images, if None, use exp name
+
+  metrics:
+    psnr: # metric name, can be arbitrary
+      type: calculate_psnr
+      crop_border: 0
+      test_y_channel: false
+    ssim:
+      type: calculate_ssim
+      crop_border: 0
+      test_y_channel: false
+    lpips:
+      type: calculate_lpips
+      crop_border: 0
+      test_y_channel: false
+
+# path
+path:
+  pretrain_network_g: ~

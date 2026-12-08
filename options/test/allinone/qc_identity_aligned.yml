@@ -1,0 +1,71 @@
+# QC for the cropped size-mismatched pairs (scripts/data_preparation/align_mismatched_pairs.py crop).
+# Identity "restoration": the per-image mask_frac in results/qc_identity_aligned/metrics_qc_<task>_<split>.csv is the
+# fraction of the PWC-Net GT->input warp that is valid, i.e. how usable each pair is for the masked loss/metrics.
+# Then: align_mismatched_pairs.py reject --qc results/qc_identity_aligned --min-mask 0.5
+# No LPIPS and no saved images (only mask_frac is needed).
+name: qc_identity_aligned
+suffix: ~
+model_type: SRModel
+scale: 1
+crop_border: ~
+num_gpu: 1
+manual_seed: 0
+
+datasets:
+  test_1_defog_train:
+    name: qc_defog_train
+    type: PairedImageDataset
+    dataroot_gt: datasets/SurgClean_aligned/Defog/train/gt
+    dataroot_lq: datasets/SurgClean_aligned/Defog/train/input
+    io_backend:
+      type: disk
+  test_2_defog_test:
+    name: qc_defog_test
+    type: PairedImageDataset
+    dataroot_gt: datasets/SurgClean_aligned/Defog/test/gt
+    dataroot_lq: datasets/SurgClean_aligned/Defog/test/input
+    io_backend:
+      type: disk
+  test_3_desmoke_train:
+    name: qc_desmoke_train
+    type: PairedImageDataset
+    dataroot_gt: datasets/SurgClean_aligned/Desmoke/train/gt
+    dataroot_lq: datasets/SurgClean_aligned/Desmoke/train/input
+    io_backend:
+      type: disk
+  test_4_desmoke_test:
+    name: qc_desmoke_test
+    type: PairedImageDataset
+    dataroot_gt: datasets/SurgClean_aligned/Desmoke/test/gt
+    dataroot_lq: datasets/SurgClean_aligned/Desmoke/test/input
+    io_backend:
+      type: disk
+  test_5_desplash_train:
+    name: qc_desplash_train
+    type: PairedImageDataset
+    dataroot_gt: datasets/SurgClean_aligned/Desplash/train/gt
+    dataroot_lq: datasets/SurgClean_aligned/Desplash/train/input
+    io_backend:
+      type: disk
+  test_6_desplash_test:
+    name: qc_desplash_test
+    type: PairedImageDataset
+    dataroot_gt: datasets/SurgClean_aligned/Desplash/test/gt
+    dataroot_lq: datasets/SurgClean_aligned/Desplash/test/input
+    io_backend:
+      type: disk
+
+network_g:
+  type: Identity
+
+val:
+  save_img: false
+  suffix: ~
+  metrics:
+    psnr:
+      type: calculate_psnr
+      crop_border: 0
+      test_y_channel: false
+
+path:
+  pretrain_network_g: ~

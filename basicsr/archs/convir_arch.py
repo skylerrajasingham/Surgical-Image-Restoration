@@ -257,10 +257,9 @@ class FAM(nn.Module):
 from basicsr.utils.registry import ARCH_REGISTRY
 @ARCH_REGISTRY.register()
 class ConvIR(nn.Module):
-    def __init__(self, num_res=16):
+    def __init__(self, num_res=16, base_channel=32):
         super(ConvIR, self).__init__()
-
-        base_channel = 32
+        # num_res 4/8/16 = ConvIR-S/B/L; base_channel (default 32, as in the paper) widens every stage
 
         self.Encoder = nn.ModuleList([
             EBlock(base_channel, num_res),

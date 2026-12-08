@@ -6,7 +6,7 @@ import torch
 from os import path as osp
 
 from basicsr.data import build_dataloader, build_dataset
-from basicsr.data.data_sampler import EnlargedSampler
+from basicsr.data.data_sampler import EnlargedSampler, TaskBalancedSampler
 from basicsr.data.prefetch_dataloader import CPUPrefetcher, CUDAPrefetcher
 from basicsr.models import build_model
 from basicsr.utils import (AvgTimer, MessageLogger, check_resume, get_env_info, get_root_logger, get_time_str,
@@ -33,7 +33,19 @@ def create_train_val_dataloader(opt, logger):
         if phase == 'train':
             dataset_enlarge_ratio = dataset_opt.get('dataset_enlarge_ratio', 1)
             train_set = build_dataset(dataset_opt)
-            train_sampler = EnlargedSampler(train_set, opt['world_size'], opt['rank'], dataset_enlarge_ratio)
+            task_sampling = dataset_opt.get('task_sampling')
+            if task_sampling:
+                # all-in-one: re-weight the degradation tasks (p_t ~ n_t ** alpha), see TaskBalancedSampler
+                train_sampler = TaskBalancedSampler(
+                    train_set,
+                    opt['world_size'],
+                    opt['rank'],
+                    dataset_enlarge_ratio,
+                    alpha=task_sampling.get('alpha', 0.5),
+                    seed=opt.get('manual_seed') or 0)
+                logger.info(train_sampler.summary())
+            else:
+                train_sampler = EnlargedSampler(train_set, opt['world_size'], opt['rank'], dataset_enlarge_ratio)
             train_loader = build_dataloader(
                 train_set,
                 dataset_opt,
