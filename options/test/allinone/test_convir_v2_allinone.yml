@@ -1,0 +1,74 @@
+# Evaluate the final all-in-one model: ConvIR trained with the v2 (fixed-target) loss, natural task mix (alpha=1),
+# selected checkpoint 70k (report Tab. 1/4 "v2"). alpha=0.5 / 0: swap in convir_v2_a050_60k.pth / convir_v2_a000_40k.pth.
+# Evaluated on the combined test set (489 images of SurgClean_AllInOne) and on each degradation separately.
+# Metrics are computed after aligning the GT to the output with PWC-Net (masked), as in training/validation; images
+# whose alignment mask is < val.min_mask_frac get the input's score (align_fail penalty, see SRModel).
+# Other checkpoints: --force_yml name=<run> path:pretrain_network_g=<ckpt> (see scripts/slurm/test_allinone.sbatch).
+name: test_allinone_v2a100_70000
+suffix: ~  # add suffix to saved images
+model_type: SRModel
+scale: 1
+crop_border: ~
+num_gpu: 1  # set num_gpu: 0 for cpu mode
+manual_seed: 0
+
+datasets:  # run in sorted key order
+  test_1_all:
+    name: test_all
+    type: PairedImageDataset
+    dataroot_gt: datasets/SurgClean_AllInOne/test/gt
+    dataroot_lq: datasets/SurgClean_AllInOne/test/input
+    io_backend:
+      type: disk
+  test_2_defog:
+    name: test_defog
+    type: PairedImageDataset
+    dataroot_gt: datasets/SurgClean_AllInOne/test/Defog/gt
+    dataroot_lq: datasets/SurgClean_AllInOne/test/Defog/input
+    io_backend:
+      type: disk
+  test_3_desmoke:
+    name: test_desmoke
+    type: PairedImageDataset
+    dataroot_gt: datasets/SurgClean_AllInOne/test/Desmoke/gt
+    dataroot_lq: datasets/SurgClean_AllInOne/test/Desmoke/input
+    io_backend:
+      type: disk
+  test_4_desplash:
+    name: test_desplash
+    type: PairedImageDataset
+    dataroot_gt: datasets/SurgClean_AllInOne/test/Desplash/gt
+    dataroot_lq: datasets/SurgClean_AllInOne/test/Desplash/input
+    io_backend:
+      type: disk
+
+# network structures (must match the training config)
+network_g:
+  type: ConvIR
+  num_res: 16
+
+val:
+  save_img: true
+  suffix: ~  # add suffix to saved images, if None, use exp name
+
+  metrics:
+    psnr: # metric name, can be arbitrary
+      type: calculate_psnr
+      crop_border: 0
+      test_y_channel: false
+    ssim:
+      type: calculate_ssim
+      crop_border: 0
+      test_y_channel: false
+    lpips:
+      type: calculate_lpips
+      crop_border: 0
+      test_y_channel: false
+
+# path
+path:
+  # Released checkpoint (scripts/download_weights.sh): EMA params + raw BatchNorm buffers of
+  # experiments/allinone_convir_v2/models/net_g_70000.pth (scripts/analysis/bn_diagnostics.py derive).
+  pretrain_network_g: experiments/pretrained_models/surgclean_allinone/convir_v2_a100_70k.pth
+  param_key_g: params
+  strict_load_g: true

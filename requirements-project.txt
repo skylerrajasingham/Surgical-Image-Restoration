@@ -1,0 +1,24 @@
+# Extra dependencies for this project (all-in-one SurgClean restoration), on top of requirements.txt (stock BasicSR).
+# Tested versions (Python 3.10, torch 2.14.1 / CUDA 13) are given in comments.
+#
+#   pip install -r requirements.txt -r requirements-project.txt
+
+# --- Training / testing (basicsr) ---
+einops            # 0.8.2, ConvIR and other benchmark archs
+thop              # FLOP profiling imported by some arch files
+lpips             # 0.1.4, LPIPS metric (AlexNet weights downloaded to $TORCH_HOME on first use)
+# PWC-Net cost volume (basicsr/archs/correlation.py) is a cupy CUDA kernel; SRModel always needs it.
+# Pick the wheel that matches your CUDA major version: cupy-cuda12x for CUDA 12, cupy-cuda13x for CUDA 13.
+cupy-cuda13x      # 14.2.0
+
+# --- Analysis and report figures (CPU) ---
+pandas            # 2.3.3
+matplotlib        # 3.10.9
+scipy             # 1.15.3 (bootstrap / Wilcoxon tests)
+
+# --- Optional: downstream depth evaluation (scripts/depth/) ---
+# Depth Anything 3 is installed from source without its pinned deps:
+#   git clone https://github.com/ByteDance-Seed/Depth-Anything-3 third_party/Depth-Anything-3
+#   pip install --no-deps -e third_party/Depth-Anything-3
+#   pip install trimesh huggingface_hub safetensors omegaconf addict evo "moviepy==1.0.3" plyfile pycolmap typer e3nn
+# xformers, open3d and gsplat are not needed (DA3 falls back to PyTorch SDPA).

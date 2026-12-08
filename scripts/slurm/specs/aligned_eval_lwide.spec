@@ -1,0 +1,1 @@
+--ckpt experiments/diag_convir_lwide/models/net_g_40000.pth --key ema_rawbn --net num_res=16,base_channel=64 --data datasets/SurgClean_AllInOne/val --out results/aligned_eval/val_Lwide_40k.csv

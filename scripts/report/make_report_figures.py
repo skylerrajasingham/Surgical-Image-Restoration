@@ -9,6 +9,7 @@ It runs no inference. Everything comes from files that earlier GPU jobs already 
 
 Usage:  python scripts/report/make_report_figures.py            (writes into report/figures/)
 """
+import glob
 import os
 import sys
 from os import path as osp
@@ -254,10 +255,17 @@ def fig_depth():
 
 
 # --------------------------------------------------------------------------------------------------------------------
-LOGS = '/w/20261/srajasin/ci_project/jobs/logs'
-V2_RUNS = [('$\\alpha$=1 (natural mix)', 'allinone_262871.out', '#257de0'),
-           ('$\\alpha$=0.5', 'allinone_262872.out', '#f47230'),
-           ('$\\alpha$=0 (uniform tasks)', 'allinone_262873.out', '#00b894')]
+# Training logs of the three v2 runs. BasicSR writes them to experiments/<exp>/train_<exp>_<timestamp>.log; copies
+# are committed in report/results/train_logs/<exp>.log so the figure can be rebuilt without the experiments folder.
+V2_RUNS = [('$\\alpha$=1 (natural mix)', 'allinone_convir_v2', '#257de0'),
+           ('$\\alpha$=0.5', 'allinone_convir_v2_bal05', '#f47230'),
+           ('$\\alpha$=0 (uniform tasks)', 'allinone_convir_v2_bal00', '#00b894')]
+
+
+def find_train_log(exp):
+    """Newest experiments/<exp>/train_<exp>_*.log, else the committed copy in report/results/train_logs/."""
+    logs = sorted(glob.glob(osp.join(REPO, 'experiments', exp, f'train_{exp}_*.log')))
+    return logs[-1] if logs else osp.join(REPO, 'report', 'results', 'train_logs', f'{exp}.log')
 
 
 def fig_stability():
@@ -265,8 +273,8 @@ def fig_stability():
     norm per 1k iterations, parsed from the Slurm training logs."""
     from train_stability import parse
     fig, (a1, a2) = plt.subplots(2, 1, figsize=(COL_W, 2.4), sharex=True, gridspec_kw={'hspace': 0.12})
-    for lab, log, c in V2_RUNS:
-        p = osp.join(LOGS, log)
+    for lab, exp, c in V2_RUNS:
+        p = find_train_log(exp)
         if not osp.isfile(p):
             print('  missing', p)
             continue

@@ -1,0 +1,7 @@
+--identity --floor --data datasets/SurgClean_AllInOne/val --out results/aligned_eval/val_identity.csv
+--identity --floor --data datasets/SurgClean_AllInOne/train_eval --out results/aligned_eval/train_identity.csv
+--ckpt experiments/allinone_convir_baseline/derived/ema_rawbn_70000.pth --key params --net num_res=16 --data datasets/SurgClean_AllInOne/val --out results/aligned_eval/val_L_70k.csv
+--ckpt experiments/allinone_convir_baseline/derived/ema_rawbn_70000.pth --key params --net num_res=16 --data datasets/SurgClean_AllInOne/train_eval --out results/aligned_eval/train_L_70k.csv
+--ckpt experiments/allinone_convir_baseline/derived/ema_rawbn_40000.pth --key params --net num_res=16 --data datasets/SurgClean_AllInOne/val --out results/aligned_eval/val_L_40k.csv
+--ckpt experiments/allinone_convir_baseline/derived/ema_rawbn_200000.pth --key params --net num_res=16 --data datasets/SurgClean_AllInOne/val --out results/aligned_eval/val_L_200k.csv
+--identity --data datasets/SurgClean_AllInOne/overfit16 --out results/aligned_eval/ovf_identity.csv

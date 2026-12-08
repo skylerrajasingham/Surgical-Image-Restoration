@@ -1,0 +1,8 @@
+--identity --floor --data datasets/SurgClean_AllInOne/val --out results/aligned_eval/val_identity.csv
+--ckpt experiments/allinone_convir_baseline/derived/ema_rawbn_40000.pth --key params --net num_res=16 --data datasets/SurgClean_AllInOne/val --out results/aligned_eval/val_L_40k.csv
+--ckpt experiments/diag_convir_input_norm/models/net_g_40000.pth --key ema_rawbn --net num_res=16 --data datasets/SurgClean_AllInOne/val --out results/aligned_eval/val_input_norm_40k.csv
+--ckpt experiments/diag_convir_detach_norm/models/net_g_40000.pth --key ema_rawbn --net num_res=16 --data datasets/SurgClean_AllInOne/val --out results/aligned_eval/val_detach_norm_40k.csv
+--ckpt experiments/diag_convir_detach_only/models/net_g_40000.pth --key ema_rawbn --net num_res=16 --data datasets/SurgClean_AllInOne/val --out results/aligned_eval/val_detach_only_40k.csv
+--ckpt experiments/diag_convir_norm_only/models/net_g_40000.pth --key ema_rawbn --net num_res=16 --data datasets/SurgClean_AllInOne/val --out results/aligned_eval/val_norm_only_40k.csv
+--ckpt experiments/diag_convir_percep_005/models/net_g_40000.pth --key ema_rawbn --net num_res=16 --data datasets/SurgClean_AllInOne/val --out results/aligned_eval/val_percep_005_40k.csv
+--ckpt experiments/diag_convir_percep_001/models/net_g_40000.pth --key ema_rawbn --net num_res=16 --data datasets/SurgClean_AllInOne/val --out results/aligned_eval/val_percep_001_40k.csv

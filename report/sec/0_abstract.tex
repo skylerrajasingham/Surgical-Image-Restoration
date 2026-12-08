@@ -1,0 +1,12 @@
+\begin{abstract}
+In laparoscopic surgery, video feeds are commonly degraded by surgical smoke, fog, and fluid splashes
+in the scene, making it more difficult for surgeons and robotic systems to operate effectively. The recently released SurgClean benchmark evaluated numerous learning-based models
+in their ability to restore each degradation type individually. This assumes the degradation type is known at deployment. In this project, we trained
+a single all-in-one ConvIR model to restore all three degradations without providing the model information about what type of degradation is present. In doing so,
+we were able to identify flaws in the original benchmark's training and protocol. First, the original loss function allows the network to drive loss down by making it easier for the 
+output to warp to the unaligned label provided by the SurgClean dataset rather than improving restoration. Second, the masked metrics used to evaluate the models can 
+give near-perfect PSNR scores to models that completely destroy outputs. This project presents a modified fixed-target loss function with an additional perceptual term that
+adds $+0.33$\dB on test compared to the original loss and is the only setting that beats the degraded input in terms of LPIPS scores. The final all-in-one model improves PSNR by $+1.3$\dB (macro) over the
+degraded input, and the gains grow with severity. However, restoration slightly \emph{degrades} downstream monocular depth estimation, showing that improved paired-image metrics alone
+are not enough to improve downstream perception performance. 
+\end{abstract}

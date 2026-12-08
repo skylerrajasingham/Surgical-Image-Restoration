@@ -1,0 +1,2 @@
+--identity --data datasets/SurgClean_AllInOne/test --out results/aligned_eval/test_identity.csv
+--ckpt experiments/allinone_convir_baseline/derived/ema_rawbn_70000.pth --key params --net num_res=16 --data datasets/SurgClean_AllInOne/test --out results/aligned_eval/test_L_70k.csv

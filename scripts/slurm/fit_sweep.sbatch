@@ -7,7 +7,8 @@
 #   sbatch scripts/slurm/fit_sweep.sbatch train     # datasets/SurgClean_AllInOne/train_eval (193 train pairs)
 #   sbatch scripts/slurm/fit_sweep.sbatch val       # datasets/SurgClean_AllInOne/val (193 pairs)
 #   ITERS="10000 70000" sbatch scripts/slurm/fit_sweep.sbatch val
-# Cluster rules: do not add --get-user-env or --export to this script (jobs fail to start).
+# The #SBATCH partition/constraint lines are for the UofT CS cluster: adapt them to yours. Logs go to logs/ (tracked,
+# empty). Cluster rules: do not add --get-user-env or --export to this script (jobs fail to start).
 #SBATCH --job-name=fit_sweep
 #SBATCH --partition=gpunodes
 #SBATCH --gres=gpu:1
@@ -15,12 +16,12 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=32G
 #SBATCH --time=03:00:00
-#SBATCH --output=/w/20261/srajasin/ci_project/jobs/logs/%x_%j.out
+#SBATCH --output=logs/%x_%j.out
 
 set -euo pipefail
 SPLIT=${1:?usage: sbatch scripts/slurm/fit_sweep.sbatch <train|val>}
 ITERS=${ITERS:-"10000 30000 70000 130000 200000"}
-REPO=/h/460/srajasin/dev/ci_project
+REPO=${SLURM_SUBMIT_DIR:-$(pwd)}  # submit from the repo root
 case "$SPLIT" in
   train) CONVIR=train_eval_convir_allinone_sweep; IDENT=train_eval_identity_allinone_sweep ;;
   val)   CONVIR=val_convir_allinone_sweep;        IDENT=val_identity_allinone ;;
@@ -32,7 +33,7 @@ nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader
 cd "$REPO"
 source .venv/bin/activate
 export PYTHONPATH=./:${PYTHONPATH:-}
-export TORCH_HOME=/w/20261/srajasin/ci_project/torch-cache
+export TORCH_HOME=${TORCH_HOME:-$REPO/.cache/torch}  # LPIPS AlexNet / VGG weights
 export PYTHONUNBUFFERED=1
 
 python basicsr/test.py -opt "options/test/allinone/${IDENT}.yml" --force_yml name=fit_${SPLIT}_identity

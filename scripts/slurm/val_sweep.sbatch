@@ -7,7 +7,8 @@
 #   sbatch scripts/slurm/val_sweep.sbatch allinone_convir_v2 val_sweep_v2a100
 #   ITERS="40000 70000" sbatch scripts/slurm/val_sweep.sbatch allinone_convir_v2 val_sweep_v2a100
 # Pick a prefix that is not a prefix of another sweep (select_checkpoint globs results/<prefix>_*).
-# Cluster rules: do not add --get-user-env or --export to this script (jobs fail to start).
+# The #SBATCH partition/constraint lines are for the UofT CS cluster: adapt them to yours. Logs go to logs/ (tracked,
+# empty). Cluster rules: do not add --get-user-env or --export to this script (jobs fail to start).
 #SBATCH --job-name=val_sweep
 #SBATCH --partition=gpunodes
 #SBATCH --gres=gpu:1
@@ -15,20 +16,20 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=32G
 #SBATCH --time=04:00:00
-#SBATCH --output=/w/20261/srajasin/ci_project/jobs/logs/%x_%j.out
+#SBATCH --output=logs/%x_%j.out
 
 set -euo pipefail
 EXP=${1:?usage: sbatch scripts/slurm/val_sweep.sbatch <exp> <prefix>}
 PREFIX=${2:?usage: sbatch scripts/slurm/val_sweep.sbatch <exp> <prefix>}
 ITERS=${ITERS:-"10000 20000 30000 40000 50000 60000 70000 80000 90000 100000"}
-REPO=/h/460/srajasin/dev/ci_project
+REPO=${SLURM_SUBMIT_DIR:-$(pwd)}  # submit from the repo root
 
 echo "job $SLURM_JOB_ID on $(hostname) at $(date)"
 nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader
 cd "$REPO"
 source .venv/bin/activate
 export PYTHONPATH=./:${PYTHONPATH:-}
-export TORCH_HOME=/w/20261/srajasin/ci_project/torch-cache
+export TORCH_HOME=${TORCH_HOME:-$REPO/.cache/torch}  # LPIPS AlexNet / VGG weights
 export PYTHONUNBUFFERED=1
 
 for it in $ITERS; do

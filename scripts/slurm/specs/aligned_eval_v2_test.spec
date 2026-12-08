@@ -1,0 +1,3 @@
+--ckpt experiments/allinone_convir_v2/derived/ema_rawbn_70000.pth --key params --net num_res=16 --data datasets/SurgClean_AllInOne/test --out results/aligned_eval/test_v2a100_70k.csv
+--ckpt experiments/allinone_convir_v2_bal05/derived/ema_rawbn_60000.pth --key params --net num_res=16 --data datasets/SurgClean_AllInOne/test --out results/aligned_eval/test_v2a050_60k.csv
+--ckpt experiments/allinone_convir_v2_bal00/derived/ema_rawbn_40000.pth --key params --net num_res=16 --data datasets/SurgClean_AllInOne/test --out results/aligned_eval/test_v2a000_40k.csv

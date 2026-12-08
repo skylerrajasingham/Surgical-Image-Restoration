@@ -1,0 +1,37 @@
+\section{Discussion, Limitations and Future Work}
+\label{sec:discussion}
+
+\paragraph{Implications.}
+Our main finding is that on real, misaligned surgical data, the evaluation and the supervision matter more than the
+capacity of the architecture. A single unconditioned all-in-one network already recovers $+1.4$\dB on smoke and fog without knowing
+the degradation type. On the other hand, the benchmark protocol can make a model
+that destroys images rank higher than models that do not destroy outputs (Tab.~\ref{tab:protocol}). The original training loss can also be lowered by
+making the output easier to warp the label to, instead of actually restoring the image. Under our proposed fixed-target protocol, we see gain increases over the input from
+$0.95$ to $1.29$\dB compared to the original benchmark loss. Changing the size of the network does not change performance, and neither
+does rebalancing the tasks to overcome the imbalance in the dataset (Tab.~\ref{tab:v2}). We recommend that future benchmarks with adjacent-frame labels (i)~estimate the flow from the input or with
+stop-gradient, (ii)~normalise by the number of valid pixels, and (iii)~report a failure-penalised or fixed-target score next to
+the per-output score.
+
+\paragraph{Limitations.}
+\emph{Labels.} The 37\dB alignment floor against the $\sim$21\dB achieved shows that most of the remaining error comes
+from content in the adjacent frame that cannot be predicted from the input. PSNR differences between methods are
+therefore compressed, and small gains need paired confidence intervals, which we report.
+\emph{Perceptual quality and utility.} The model trained with the authors' loss worsens LPIPS and monocular depth.
+The v2 loss improves LPIPS beyond the input on test, yet depth estimation is just as degraded as with the authors' loss.
+\emph{Training stability.} ConvIR's BatchNorm statistics diverge in long runs, with both losses. All three v2 runs
+lose 0.7--0.9\dB by 100k, so our v2 results rely on checkpoint selection before divergence.
+\emph{Scope.} We study one architecture. Our test results use the filtered 489-image test set, which leaves out 136
+official test pairs (mostly mild desmoke). Our dataset pipeline recovers these pairs, but we do not report results on
+them yet.
+\emph{Lack of desplash samples.} With 87 training pairs, splash removal is not learned, and sampling it $7\times$ more often does
+not change this. Synthetic data or more real-world samples may help.
+
+\paragraph{Future work.}
+(1)~Evaluate the v2 model on the full 625-image test set. 
+(2)~Train per-task specialists, as in the original SurgClean paper, with the v2 recipe, and compare them
+(with an upstream degradation classifier) against the all-in-one model.
+(3)~Stabilise training with gradient clipping, or by replacing the
+BatchNorm in ConvIR's dynamic filters with a normalisation that has no running statistics. 
+(4)~Test other architectures that were explored in SurgClean and compare.
+(5)~Train for downstream utility rather than strictly restoration, \eg with metrics or loss terms focused on
+depth estimation, and profile real-time latency to see which architectures are suitable for deployment. 

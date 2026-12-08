@@ -1,6 +1,10 @@
 """Write the capacity-vs-loss diagnostic training configs (options/train/allinone/train_convir_diag_<run>_allinone.yml)
-from train_convir_v2_allinone.yml by text substitution. NOTE (2026-11-28): v2 now carries the adopted loss (align_mode input + mask_norm + perceptual 0.01), so
-re-running this would insert duplicate loss keys; the existing diag configs were generated from the pre-adoption v2.
+from train_convir_v2_allinone.yml by text substitution.
+
+DO NOT RE-RUN: the generated configs are committed and are the ones used in the report. They were generated from the
+*pre-adoption* v2 config (authors' loss + extra logging). train_convir_v2_allinone.yml has since been updated to the
+adopted v2 loss (align_mode input + mask_norm + perceptual 0.01), so re-running would insert duplicate loss keys.
+This script is kept to document exactly how each diagnostic config differs from the base config.
 
 Runs (40k iters unless noted; everything else = v2 = baseline config + logging):
   E2 capacity:  s (num_res 4), b (num_res 8), lwide (num_res 16, base_channel 64). L itself = baseline checkpoints.

@@ -1,0 +1,2 @@
+--ckpt experiments/diag_convir_ovf_output/models/net_g_20000.pth --key ema_rawbn --net num_res=16 --data datasets/SurgClean_AllInOne/overfit16 --out results/aligned_eval/ovf_output_20k.csv
+--ckpt experiments/diag_convir_ovf_input_norm/models/net_g_20000.pth --key ema_rawbn --net num_res=16 --data datasets/SurgClean_AllInOne/overfit16 --out results/aligned_eval/ovf_input_norm_20k.csv

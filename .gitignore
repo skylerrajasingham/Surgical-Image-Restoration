@@ -7,7 +7,7 @@ build/
 dist/
 .eggs/
 
-# Environment (.venv is a symlink to /w/20261/srajasin/ci_project/.venv)
+# Environment
 .venv
 uv-cache/
 
@@ -17,6 +17,7 @@ basicsr/version.py
 # BasicSR outputs
 experiments
 results
+!report/results/
 tb_logger
 wandb/
 
@@ -31,3 +32,19 @@ datasets
 .idea/
 .DS_Store
 ._*
+
+# Local caches (TORCH_HOME / HF_HOME defaults) and Slurm logs
+.cache/
+logs/*
+!logs/.gitkeep
+
+# LaTeX build artefacts (report/main.pdf is kept)
+report/*.aux
+report/*.log
+report/*.bbl
+report/*.blg
+report/*.brf
+report/*.out
+
+# Personal assistant notes (machine-specific paths)
+CLAUDE.md

@@ -5,12 +5,13 @@ Parses each log's training lines (l_pix, grad_norm, bn_var_max) and its in-train
   results/analysis_convir/<name>.md       per-10k-window medians/maxima + macro val PSNR every val_freq
   results/analysis_convir/fig_<name>.png  macro val PSNR, grad_norm and bn_var_max vs iteration
 
-The in-training val scores the EMA weights with BN at init (see CLAUDE.md), so use it for trends only; select
+The in-training val scores the EMA weights with BN at init (see bn_diagnostics.py), so use it for trends only; select
 checkpoints with select_checkpoint.py on a val sweep.
 
 Usage:
   python scripts/analysis/train_stability.py --name train_stability_v2 \
-      "alpha=1"=/w/20261/srajasin/ci_project/jobs/logs/allinone_262871.out "alpha=0.5"=... "alpha=0"=...
+      "alpha=1"=experiments/allinone_convir_v2/train_allinone_convir_v2_<timestamp>.log "alpha=0.5"=... "alpha=0"=...
+  (copies of the three v2 logs used in the report: report/results/train_logs/<exp>.log)
 """
 import argparse
 import re

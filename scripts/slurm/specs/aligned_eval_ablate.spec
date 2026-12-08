@@ -1,0 +1,2 @@
+--ckpt experiments/diag_convir_detach_only/models/net_g_40000.pth --key ema_rawbn --net num_res=16 --data datasets/SurgClean_AllInOne/val --out results/aligned_eval/val_detach_only_40k.csv
+--ckpt experiments/diag_convir_norm_only/models/net_g_40000.pth --key ema_rawbn --net num_res=16 --data datasets/SurgClean_AllInOne/val --out results/aligned_eval/val_norm_only_40k.csv

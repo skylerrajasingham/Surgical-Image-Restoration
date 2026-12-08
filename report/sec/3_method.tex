@@ -1,0 +1,150 @@
+\section{Method}
+\label{sec:method}
+
+\subsection{Problem setup}
+Let $x\in[0,1]^{3\times H\times W}$ be a degraded endoscopic frame with an unknown degradation
+$t\in\{\text{fog},\text{smoke},\text{splash}\}$, and let $y$ be the aligned clean image we would ideally recover. SurgClean
+does not provide $y$. It provides $\tilde y$, an unaligned clean frame captured shortly before or after $x$. Between capturing both frames, 
+camera and tool motion can occur, meaning $\tilde y \neq y$, even after warping. A restoration network $f_\theta$ predicts
+$\hat y=f_\theta(x)$. In the \emph{all-in-one} setting a single $f_\theta$ is trained on the union of the three tasks
+and is never given $t$.
+
+Let $\phi = F(a,b)$ denote the optical flow that PWC-Net~\cite{sun2018pwcnet} (frozen, pretrained) estimates for warping
+an arbitrary image $a$ onto an arbitrary image $b$. Let $\mathcal W(a,\phi)$ be bilinear backward warping of $a$ by flow $\phi$, and let
+$M(\phi)\in\{0,1\}^{H\times W}$ be the validity mask. A pixel is only valid if its sample falls fully inside the image 
+being warped ($a$ in this example). ConvIR~\cite{cui2024convir} outputs predictions at three scales, $s\in\{\tfrac14,\tfrac12,1\}$. Each loss below is
+summed over the scales, with $\tilde y$ resized to each scale.
+
+\subsection{Gaming the original loss formulation}
+\label{sec:loss}
+The original loss formulated by the authors of SurgClean, $\mathcal L_{\text{auth}}$, warps the label onto the \emph{prediction}:
+\begin{equation}
+\begin{split}
+  \mathcal L_{\text{auth}}(\theta)&=\frac{1}{3HW}\sum_{p} M_p(\phi)\,\bigl|\hat y_p-\mathcal W(\tilde y,\phi)_p\bigr|,\\
+  \phi&=F(\tilde y,\hat y),
+\end{split}
+  \label{eq:auth}
+\end{equation}
+where $p$ ranges over pixels and channels. This loss has two flaws.
+\emph{(i) Gradient through the flow.} Because $\phi$ depends on $\hat y$ and PWC-Net is differentiable,
+$\partial\mathcal L_{\text{auth}}/\partial\hat y$ has a term $\frac{\partial \mathcal L}{\partial\phi}\frac{\partial
+\phi}{\partial\hat y}$. The network can reduce the loss by changing its output so that the \emph{flow} changes, \ie
+by making itself easier to warp onto, instead of improving the network's ability to restore the image (Fig.~\ref{fig:gaming}a). We verified that this
+gradient is non-zero during training to confirm the flaw.
+\emph{(ii) Unnormalised mask.} The denominator is the total pixel count $3HW$, instead of the number of valid pixels in the mask. Masked
+pixels count as zero error, so any change that shrinks $M(\phi)$ can lower the loss without improving the restoration capability of the network
+being trained. 
+
+\begin{figure}[t]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners=2pt, minimum height=5.5mm, minimum width=9mm, font=\small, align=center},
+  img/.style={draw, fill=gray!8, minimum height=5.5mm, minimum width=7mm, font=\small},
+  arr/.style={-{Stealth[length=2mm]}, thick},
+  >=Stealth]
+  % ---- authors' ----
+  \node[font=\small\bfseries, anchor=west] at (-0.4,2.15) {(a) Authors' loss};
+  \node[img] (x1) at (0,1.3) {$x$};
+  \node[box, fill=blue!8] (f1) at (1.35,1.3) {$f_\theta$};
+  \node[img] (yh1) at (2.7,1.3) {$\hat y$};
+  \node[img] (yt1) at (2.7,0.2) {$\tilde y$};
+  \node[box, fill=orange!12] (pwc1) at (4.25,0.75) {PWC\\$F(\tilde y,\hat y)$};
+  \node[box] (w1) at (5.95,0.75) {warp $\mathcal W$\\mask $M$};
+  \node[box, fill=badc!12] (l1) at (7.5,1.3) {$\ell_1$ / $3HW$};
+  \draw[arr] (x1) -- (f1); \draw[arr] (f1) -- (yh1);
+  \draw[arr] (yh1) -- (pwc1); \draw[arr] (yt1) -- (pwc1);
+  \draw[arr] (pwc1) -- node[above, font=\scriptsize]{$\phi$} (w1);
+  \draw[arr] (w1) -- (l1);
+  \draw[arr] (yh1.north) to[out=30,in=150] (l1.north);
+  \draw[badc, very thick, dashed, -{Stealth}] (l1.south) to[out=-110,in=-40] node[below, font=\scriptsize, text=badc, pos=0.55]{gradient via $\phi$} (pwc1.south east);
+  % ---- ours ----
+  \begin{scope}[yshift=-2.55cm]
+  \node[font=\small\bfseries, anchor=west] at (-0.4,2.15) {(b) Fixed-target loss (ours)};
+  \node[img] (x2) at (0,1.3) {$x$};
+  \node[box, fill=blue!8] (f2) at (1.35,1.3) {$f_\theta$};
+  \node[img] (yh2) at (2.7,1.3) {$\hat y$};
+  \node[img] (yt2) at (3.0,0.2) {$\tilde y$};
+  \node[box, fill=orange!12] (pwc2) at (4.55,0.2) {PWC, no grad\\$F(\tilde y,x)$};
+  \node[box] (w2) at (7.05,0.2) {warp $\mathcal W$\\mask $M_0$};
+  \node[box, fill=oursc!14, minimum width=17mm] (l2) at (7.5,1.3) {$\ell_1/\textstyle\sum M_0$\\$+\,\lambda\,$VGG};
+  \draw[arr] (x2) -- (f2); \draw[arr] (f2) -- (yh2);
+  \draw[arr] (x2.south) |- (4.55,-0.5) -- (pwc2.south);
+  \draw[arr] (yt2) -- (pwc2);
+  \draw[arr] (pwc2) -- node[above, font=\scriptsize]{$\phi_0$} (w2);
+  \draw[arr] (w2.north) -- node[left, font=\scriptsize]{fixed target} (w2.north |- l2.south);
+  \draw[arr] (yh2) -- (l2);
+  \end{scope}
+\end{tikzpicture}}
+\caption{\textbf{Training losses under misaligned supervision.} (a)~The originally implemented SurgClean loss~\cite{pei2026surgclean}
+estimates the flow from the prediction $\hat y$ to the adjacent-frame label $\tilde y$ with gradients on (red dashed
+path), and averages the masked error over all pixels. These flaws allow the network to lower the loss by changing the flow or
+shrinking the mask rather than by improving restoration. (b)~Our fixed-target loss estimates the flow once from the degraded input $x$, without gradient,
+so the target $\mathcal W(\tilde y,\phi_0)$ and mask $M_0$ do not depend on our restoration ($\theta$). The error is averaged over the
+number of valid pixels, and a small VGG perceptual term is added.}
+\label{fig:loss}
+\end{figure}
+
+\subsection{Fixed-target loss}
+We modified the original loss to a fixed-target loss to handle both flaws (Fig.~\ref{fig:loss}b). The flow is computed once 
+per training crop using $x$ instead of $\hat y$. $x$ is captured at the same instant as the unknown clean frame $y$, so it shares its camera pose and tool positions.
+This makes $x$ a suitable replacement for $\hat y$ in the alignment process since it removes the flow pathway in the loss and can provide the $\phi$ we need for alignment reliably. Through experimentation we
+also found that since the degradations present in $x$ are mostly photometric, PWC-Net can still make accurate flow estimates: mask coverage stays above 0.6 on every test image (Fig.~\ref{fig:loss}):
+\begin{equation}
+  \phi_0=\operatorname{sg}\!\bigl[F(\tilde y,x)\bigr],\quad
+  \tilde y_0=\mathcal W(\tilde y,\phi_0),\quad M_0=M(\phi_0),
+\end{equation}
+where $\operatorname{sg}$ is stop-gradient. The pixel term is normalised by the number of valid entries, and we add a
+VGG-19~\cite{simonyan2015vgg} perceptual term~\cite{johnson2016perceptual} on the same masked target:
+\begin{equation}
+\begin{split}
+  \mathcal L_{\text{fix}}={}&\frac{\sum_p M_{0,p}\,|\hat y_p-\tilde y_{0,p}|}{3\sum_p M_{0,p}}\\
+  &+\lambda\sum_{l\in\mathcal V}\bigl\|\psi_l(M_0\odot\hat y)-\psi_l(M_0\odot\tilde y_0)\bigr\|_1 .
+\end{split}
+  \label{eq:fix}
+\end{equation}
+Here $\psi_l$ are VGG-19 activations at texture- and structure-focused layers $\mathcal V=\{\texttt{conv3\_4},\texttt{conv4\_4}\}$, and
+$\lambda=0.01$ (chosen from $\{0.01,0.05\}$ on validation). The perceptual term uses the full-scale output only.
+A simple variant was also considered: ($\phi=\operatorname{sg}[F(\tilde y,\hat y)]$). This variant placed a stop-gradient on the output flow but 
+left the target dependent on $\hat y$. Although this variant yielded similar results (Fig.~\ref{fig:ablation}), the input variant was preferred
+since it never produced any broken outputs during testing.
+
+\subsection{Evaluation protocols}
+\label{sec:protocol}
+\textbf{Authors' protocol.} The benchmark warps $\tilde y$ onto each method's own output and reports
+PSNR/SSIM/LPIPS~\cite{wang2004ssim,zhang2018lpips} between $M(\phi)\odot\hat y$ and
+$M(\phi)\odot\mathcal W(\tilde y,\phi)$, averaged over \emph{all} pixels. One observed flaw is that if an output is destroyed (stripes, noise,
+saturation), PWC-Net cannot match it and $M(\phi)\to 0$. Consequently, both images become nearly all zeros. During evaluation, the PSNR for these cases then goes to
+35--57\dB or $\infty$ (Fig.~\ref{fig:gaming}), which can cause checkpoints or architectures that destroy outputs to rank highly even though actual restoration is weak.
+\textbf{Alignment-failure penalty.} To fix the flaw, we treat the image as a failure when $\bar M(\phi)<0.5$ and give it the
+\emph{input's} score on that image, \ie a broken output scores no better than doing nothing.
+\textbf{Clean subset.} We also report means over images where every compared method has $\bar M\ge 0.9$ and is not
+\emph{broken}. An output is considered broken if the mean intensity difference $|\hat y-x|$ is over a fixed threshold determined from experiment observations.
+\textbf{Fixed-target protocol.} In the loss study, for a given sample we score every ablation against the \emph{same} target
+$\tilde y_0=\mathcal W(\tilde y,F(\tilde y,x))$ with mask $M_0$ and a mask-normalised mean. A method cannot change
+its own target, so this protocol cannot be gamed.
+\textbf{Macro averaging.} The SurgClean dataset is heavily imbalanced, so pooled means will mostly reflect performance on smoke/fog. We therefore also report
+and select checkpoints using an unweighted mean over the three tasks.
+
+\subsection{All-in-one data and training}
+\label{sec:data}
+\textbf{Split.} We merge the three SurgClean tasks into one unified dataset, holding out about 10\% of each task's
+training set for validation (stratified by task) and keeping the official test set the same. 706
+official pairs have a differently sized input and label, and BasicSR~\cite{wang2022basicsr} cannot crop them. The mismatch 
+is an independent \emph{border crop} and not a rescale, evident from SIFT matches showing the same motion
+statistics as equal-size pairs (median scale change 1.5\%). We therefore crop both images to the common size without
+resizing or warping them. Doing this achieves median valid-mask coverage of 0.962, against 0.957 for equal-size pairs.
+The \emph{filtered} split (mismatched pairs excluded) has 1725/193/489 train/val/test pairs, and the \emph{full} split
+has 2235/252/625, where the test set equals the official one. The split is 60\% desmoke, 35\% defog and 5\% desplash. 
+All experiments reported here use the filtered split since the full split was created after the experiments had been completed.
+
+\textbf{Task-balanced sampling.} To address the imbalance between degradation-type samples, we sample task $t$ with probability
+$p_t\propto n_t^{\alpha}$, where $n_t$ is the number of training pairs of task $t$. $\alpha=1$ is the natural mix
+and $\alpha=0$ is uniform over tasks. Within a task, pairs are sampled uniformly.
+
+\textbf{Implementation.} We use ConvIR-L~\cite{cui2024convir} in BasicSR since it was one of the stronger-performing architectures reported
+in the original SurgClean paper. Training uses random $256\times256$ crops with flips and rotations, batch size 2, and Adam~\cite{kingma2015adam}
+with learning rate $10^{-4}$ and $\beta=(0.9,0.99)$. The baseline runs for 200k iterations with $\mathcal L_{\text{auth}}$. The loss
+study (Fig.~\ref{fig:ablation}) uses matched 40k-iteration runs. Checkpoints are saved every 10k iterations and the best-performing one is selected on the validation set based on
+the number of broken validation outputs and macro clean-subset PSNR. The test set is never used for selection. Each run uses a 
+single GPU. A 40k-iteration run takes about 2.2 hours on an RTX 4090.

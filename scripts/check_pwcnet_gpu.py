@@ -2,7 +2,7 @@
 
 Run on a GPU node, e.g.:
     srun --partition=gpunodes -c 2 --mem=8G --gres=gpu:1 -t 20 \
-        bash -c 'cd /h/460/srajasin/dev/ci_project && source .venv/bin/activate && python scripts/check_pwcnet_gpu.py'
+        bash -c 'source .venv/bin/activate && PYTHONPATH=. python scripts/check_pwcnet_gpu.py'   # from the repo root
 
 Checks:
   1. torch / torchvision CUDA ops work (torch is cu130, torchvision cu132).

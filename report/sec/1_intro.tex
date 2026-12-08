@@ -1,0 +1,51 @@
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig_teaser.pdf}
+  \caption{\textbf{One model restoring three degradations without type context.} A single all-in-one ConvIR~\cite{cui2024convir} network restores
+  fog, smoke and fluid splash on SurgClean~\cite{pei2026surgclean} test images without being told the degradation
+  type. Each row shows an example of a degraded input, our restoration, and the unaligned adjacent clean frame as a label (note the tool motion).}
+  \label{fig:teaser}
+\end{figure*}
+
+\section{Introduction}
+\label{sec:intro}
+
+Minimally invasive surgery relies on laparoscopes to provide surgeons with a view of the operative field. This view
+can often be degraded by \emph{smoke} produced by electrocautery, \emph{fog} from temperature differences between the lens
+and the environment, and \emph{splashes} from blood, bile, fat or other tissues/fluids that contaminate the lens. These degradations can
+occlude important anatomy from the surgeon and hurt the performance of more novel surgical robotic systems that run depth estimation, tracking 
+and navigation tasks. Restoring the image in software, without stopping to clean the scope, is therefore an attractive goal.
+
+The SurgClean~\cite{pei2026surgclean} benchmark was recently released to provide a large real-world benchmark for evaluating surgical image restoration systems
+across smoke, fog, and splash restoration tasks. The benchmark contains 3{,}113 laparoscopic images across the three tasks with paired unaligned clean counterparts as labels
+for each image. The label is the nearest \emph{adjacent} clean frame, and both the loss and the metrics first warp it onto the prediction with PWC-Net~\cite{sun2018pwcnet}, then
+compare the two only where the warp is valid. The authors also benchmark many modern restoration networks in their work~\cite{zamir2022restormer,cui2024convir}.  
+In their paper, the authors trained and tested these networks \emph{per task}. This assumes that in deployment, an upstream process has already determined which degradation type is present. 
+
+This project trains \textbf{an all-in-one restoration network for all three degradations}, using
+ConvIR~\cite{cui2024convir}. The type of degradation is never provided to the network. When working on this, we found 
+that the main obstacles to achieving this objective were supervision of the network with misaligned labels, and the evaluation
+protocol used to score performance rather than the network itself:
+
+\begin{itemize}
+  \item The authors' original loss can allow the network to lower the loss by changing how its output warps, instead of by improving restoration.
+  \item The authors' original evaluation protocol can allow networks that destroy outputs to achieve near-perfect PSNR performance, enabling
+  models that fail catastrophically to outperform models that don't destroy outputs. 
+\end{itemize}
+
+\noindent\textbf{Contributions.}
+(1)~We build an all-in-one version of SurgClean. It recovers 706 pairs that cannot be used as-is (due to differently sized 
+inputs and labels) by showing that the mismatch is an independent border crop (Sec.~\ref{sec:data}).
+(2)~We analyse the benchmark's flow-aligned loss and metric, add a fixed-target evaluation protocol and an
+alignment-failure penalty, and show that the authors' protocol changes which checkpoint is ranked best
+(Sec.~\ref{sec:protocol}, Tab.~\ref{tab:protocol}).
+(3)~A controlled capacity-vs-loss study shows the model is \emph{loss-limited}. Cutting the gradient path through the
+flow estimator gains $+0.92$\dB, while $2.7\times$ more parameters gain nothing (Fig.~\ref{fig:ablation}). Trained
+to convergence, the fixed loss beats the authors' loss by $+0.33$\dB macro on test, improves LPIPS beyond the input,
+and task-balanced sampling does not help (Tab.~\ref{tab:v2}).
+(4)~We analyse results by severity and with a downstream monocular depth model~\cite{lin2025da3}. Restoration helps
+most on heavy degradation, but it slightly \emph{hurts} depth estimation, with both losses (Sec.~\ref{sec:depth}).
+
+\noindent\textbf{Limitations.} Training with our improved loss becomes unstable after about 70k iterations
+(Fig.~\ref{fig:stability}), so it relies on checkpoint selection. All conclusions are for one architecture (ConvIR), 
+and the label noise from adjacent frames sets a ceiling that no architecture can pass (Sec.~\ref{sec:discussion}).

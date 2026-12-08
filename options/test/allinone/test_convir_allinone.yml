@@ -1,6 +1,9 @@
-# Evaluate the all-in-one ConvIR on the combined official test set and on each degradation separately.
-# Metrics are computed after aligning the GT to the output with PWC-Net (masked), as in training/validation.
-name: test_allinone_convir_baseline
+# Evaluate the all-in-one ConvIR baseline (authors' loss, selected checkpoint 70k; report Tab. 1 "ConvIR 70k") on the
+# combined test set (489 images of SurgClean_AllInOne) and on each degradation separately.
+# Metrics are computed after aligning the GT to the output with PWC-Net (masked), as in training/validation; images
+# whose alignment mask is < val.min_mask_frac get the input's score (align_fail penalty, see SRModel).
+# Other checkpoints: --force_yml name=<run> path:pretrain_network_g=<ckpt> (see scripts/slurm/test_allinone.sbatch).
+name: test_allinone_convir_selected_70000
 suffix: ~  # add suffix to saved images
 model_type: SRModel
 scale: 1
@@ -63,6 +66,8 @@ val:
 
 # path
 path:
-  pretrain_network_g: experiments/allinone_convir_baseline/models/net_g_latest.pth
-  param_key_g: params_ema  # validation during training scores the EMA weights
+  # Released checkpoint (scripts/download_weights.sh): EMA params + raw BatchNorm buffers of
+  # experiments/allinone_convir_baseline/models/net_g_70000.pth (scripts/analysis/bn_diagnostics.py derive).
+  pretrain_network_g: experiments/pretrained_models/surgclean_allinone/convir_baseline_70k.pth
+  param_key_g: params
   strict_load_g: true

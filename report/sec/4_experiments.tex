@@ -1,0 +1,276 @@
+\section{Experiments}
+\label{sec:experiments}
+
+
+\paragraph{Metrics and baselines.}
+We report PSNR, SSIM~\cite{wang2004ssim} and LPIPS (AlexNet)~\cite{zhang2018lpips}, using the protocols of
+Sec.~\ref{sec:protocol}, per task and as pooled and macro means. The baselines are:
+\textbf{Input}, the degraded frame passed through unchanged. This is the ``do nothing'' reference.
+\textbf{ConvIR 200k}, the all-in-one model trained with the authors' original loss for the full schedule used by
+SurgClean.
+\textbf{ConvIR 70k}, the same run at the checkpoint chosen by our validation rule. For the loss study we compare
+ConvIR-S/B/L with the authors' loss against ConvIR-L with each loss variant, all at 40k iterations. Confidence intervals are 95\% paired bootstrap intervals over images (5{,}000
+resamples).
+
+\subsection{All-in-one restoration}
+Table~\ref{tab:main} shows the main test results. One ConvIR network, never told the degradation type, improves PSNR
+over the input by $+1.4$\dB pooled and $+1.0$\dB macro. SSIM improves on every task. Defog and desmoke gain
+$+1.4$ and $+1.5$\dB. \textbf{Desplash did not improve} (21.00 vs.\ 20.95\dB). This is likely due to only having 87 desplashing training pairs, making up 5\% of the
+data. LPIPS gets slightly \emph{worse} than the input on every task, and only 25\% of images have better LPIPS. The L1
+loss toward a misaligned target favours blurry outputs, which can hurt structural and textural performance metrics like LPIPS. 
+Our v2 loss (Eq.~\eqref{eq:fix}) adds $+0.33$\dB macro [0.22, 0.43] over ConvIR 70k ($+1.32$\dB over the input) and is the first model
+whose LPIPS beats the input (0.341 vs.\ 0.352 macro). It is important to note that how checkpoints are selected does matter here. The
+validation macro PSNR is nearly flat from 20k to 130k (within about 0.3\dB of the best), and later checkpoints start to
+produce broken outputs. Our rule picks 70k, which beats the final 200k checkpoint on every task and has no broken
+outputs. The checkpoint selection process was not outlined in the original SurgClean paper.
+
+\begin{table}[t]
+\centering
+\small
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+Task & Method & $n$ & PSNR$\uparrow$ & SSIM$\uparrow$ & LPIPS$\downarrow$\\
+\midrule
+\multirow{4}{*}{Defog}    & Input       & 112 & 18.29 & .6019 & .4116\\
+                          & ConvIR 200k & 111 & 19.41 & .6305 & .4356\\
+                          & ConvIR 70k  & 108 & 19.73 & \textbf{.6357} & .4232\\
+                          & \textcolor{oursc}{v2 (ours)} & 118 & \textbf{20.02} & .6290 & \textbf{.3906}\\
+\midrule
+\multirow{4}{*}{Desmoke}  & Input       & 253 & 17.70 & .6577 & .3502\\
+                          & ConvIR 200k & 247 & 19.17 & .6868 & .3640\\
+                          & ConvIR 70k  & 240 & 19.24 & .6893 & .3563\\
+                          & \textcolor{oursc}{v2 (ours)} & 252 & \textbf{19.65} & \textbf{.6907} & \textbf{.3363}\\
+\midrule
+\multirow{4}{*}{Desplash} & Input       & 22  & 20.95 & .6766 & \textbf{.2927}\\
+                          & ConvIR 200k & 22  & 20.33 & .7108 & .3340\\
+                          & ConvIR 70k  & 22  & 21.00 & .7165 & .3200\\
+                          & \textcolor{oursc}{v2 (ours)} & 22 & \textbf{21.15} & \textbf{.7175} & .2962\\
+\midrule
+\multirow{4}{*}{Pooled}   & Input       & 387 & 18.05 & .6426 & .3647\\
+                          & ConvIR 200k & 380 & 19.31 & .6717 & .3832\\
+                          & ConvIR 70k  & 370 & 19.49 & \textbf{.6753} & .3737\\
+                          & \textcolor{oursc}{v2 (ours)} & 392 & \textbf{19.85} & .6736 & \textbf{.3504}\\
+\midrule
+\multirow{4}{*}{Macro}    & Input       & --  & 18.98 & .6454 & .3515\\
+                          & ConvIR 200k & --  & 19.64 & .6760 & .3779\\
+                          & ConvIR 70k  & --  & 19.99 & \textbf{.6805} & .3665\\
+                          & \textcolor{oursc}{v2 (ours)} & -- & \textbf{20.27} & .6790 & \textbf{.3410}\\
+\bottomrule
+\end{tabular}
+\caption{\textbf{All-in-one test results} (filtered test set as discussed in Sec.~\ref{sec:data}, 489 images; authors' protocol on each method's clean
+images: mask $\ge0.9$ and not broken; $n$ = images kept). \emph{Macro} is the unweighted mean of the three tasks.
+ConvIR with the authors' loss (selected at 70k) improves PSNR and SSIM but worsens LPIPS on every task. Our v2 loss
+(Sec.~\ref{sec:v2}; $\alpha{=}1$, selected at 70k) gives the best PSNR on every task and the best LPIPS except on
+desplash.}
+\label{tab:main}
+\end{table}
+
+\subsection{The authors' protocol rewards failures}
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig_gaming.pdf}
+  \caption{\textbf{Broken outputs score as near-perfect PSNR.} Per-image PSNR under the authors' protocol vs.\ the
+  fraction of valid pixels in the validity mask (filtered test set). For the input (gray) and for most
+  ConvIR 140k outputs (blue), the mask stays above 0.6. There are 22 broken outputs (red) that PWC-Net cannot estimate flow for, causing
+  the mask to collapse, and PSNR jumps to 30--60\dB or $\infty$ even though those outputs are destroyed
+  (Fig.~\ref{fig:failures}). Our penalty gives every image left of the dashed line the input's score instead.}
+  \label{fig:gaming}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Run & broken & authors' & + penalty & clean subset\\
+\midrule
+Input            & 0  & 17.76 & 17.76 & 18.05\\
+ConvIR 200k      & 5  & 19.06 & --    & 19.31\\
+ConvIR 140k      & 22 & \textbf{19.50} & 18.94 & 19.26\\
+ConvIR 70k (selected)    & 0  & 19.15 & --    & 19.49\\
+\textcolor{oursc}{v2 70k (ours)} & 0 & 19.47 & 19.47 & \textbf{19.85}\\
+\bottomrule
+\end{tabular}
+\caption{\textbf{Flaws with the protocol for ranking} (test PSNR in dB, all 489 images; ``broken'' = mean
+$|\hat y-x|>60/255$). Under the authors' protocol, ConvIR 140k, which has the most destroyed outputs, ranks first.
+Our penalty for broken outputs moves it to 18.94\dB (SSIM .674$\to$.661, LPIPS .374$\to$.383). Even our v2 model ranks below it 
+under the authors' protocol. However, with the broken-output penalty added or on the clean subset, ours ranks first. ``--'' means not evaluated with the penalty.}
+\label{tab:protocol}
+\end{table}
+
+Fig.~\ref{fig:gaming} and Tab.~\ref{tab:protocol} show the failure mode discussed in Sec.~\ref{sec:protocol}. The in-training validation
+curves from the 200k-iteration baseline showed significant spikes for PSNR at 140k and 180k. When inspecting these results, the spikes came
+from the model breaking outputs (seen in Fig.~\ref{fig:failures}), where the output image consisted of coloured stripes that PWC-Net could not align, thus driving $M(\phi)\to 0$. 
+With the authors' original validation protocol, these outputs got the highest validation scores, causing a model that destroys 22 test images (140k)
+to outrank a model that destroys no outputs. With the penalty, the 140k model ranks below the 70k model, which has no alignment
+failures (its smallest validity mask is 0.58). The input also has none, so the threshold does not penalise working outputs.
+
+\subsection{Capacity vs.\ loss}
+\label{sec:lossstudy}
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig_ablation.pdf}
+  \caption{\textbf{The model is loss-limited, not capacity-limited.} Validation results after 40k iterations on the
+  123 images that are clean for every run, scored against the \emph{same} fixed target (GT warped onto the input).
+  Left: $\Delta$PSNR vs.\ ConvIR-L trained with the authors' loss (Eq.~\ref{eq:auth}), with 95\% paired bootstrap CIs.
+  A $2.7\times$ smaller network (ConvIR-S) is not worse, while removing the gradient through the flow (stop-grad, or
+  flow from the input) adds $+0.84$ to $+0.92$\dB. Mask normalisation alone does nothing. Right: LPIPS on the same
+  images. The fixed L1 losses sharpen PSNR but worsen LPIPS. Adding the VGG term at $\lambda=0.01$ (our v2 loss,
+  Eq.~\ref{eq:fix}) gives both the best PSNR and the best LPIPS, better than the input's 0.314.}
+  \label{fig:ablation}
+\end{figure*}
+
+Before trying bigger architectures, we asked whether the model is limited by \emph{capacity} or by its
+\emph{training signal}. Two findings point to the loss:
+\emph{(i) No overfitting.} At every checkpoint from 10k to 200k, the train PSNR is \emph{lower} than the validation PSNR (gap
+$-0.12$ to $-0.25$\dB, the same as the input's $-0.39$\dB), so the model underfits its own training images.
+\emph{(ii) Capacity is flat.} ConvIR-S (5.5M) and ConvIR-B (8.6M) match or slightly beat ConvIR-L (14.8M)
+(Fig.~\ref{fig:ablation}). A $4\times$ wider variant (58.9M) is no better at a matched 20k iterations ($-0.09$\dB vs.\ ConvIR-L at
+20k; its 40k run diverged).
+
+The largest gain came from changing the loss function to remove the flow gradient pathway (Fig.~\ref{fig:ablation}). The variants where 
+the gradient through the flow was stopped and the flow was computed from the input gave gains of $+0.92$\dB [0.75, 1.09] and $+0.87$\dB
+[0.72, 1.03] respectively. The variant with flow estimated using the input is preferred, however, since it has no broken outputs reported. 
+Mask normalisation \emph{by itself} gives $0.00$\dB, so the whole gain comes from removing the gradient path through PWC-Net. The fixed 
+L1 losses improved PSNR but increased LPIPS from 0.333 to 0.36--0.38 since they reward blurrier outputs. Adding the VGG term to the loss
+with $\lambda=0.01$ helped reverse this, maintaining the PSNR gain while also dropping LPIPS to 0.297, which is the best of any run. The v2
+gain still appears when using the authors' original protocol ($+0.89$\dB over the authors' loss).
+
+
+\paragraph{The label ceiling.}
+\label{sec:floor}
+How far is 21\dB from what the labels allow? To answer this, we warp each validation label onto a copy of itself that is shifted
+and 3\% brighter. PWC-Net registers it at 37.0\dB, so the alignment pipeline is not the bottleneck. The remaining gap
+is \emph{content}. The adjacent frame shows irreducible label noise in the form of tool positions, tissue positions and specular highlights 
+that cannot be predicted from the content available in the degraded input. Learning-based restoration on this benchmark is
+therefore limited mainly by the labels, and the realistic goal is to reduce the error that \emph{can} be predicted.
+
+\subsection{Severity and downstream depth}
+\label{sec:depth}
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig_severity.pdf}
+  \caption{\textbf{Gains grow with severity.} Mean per-image change of ConvIR 70k vs.\ the input, grouped by the
+  official SurgClean severity levels (L1 = mildest), with 95\% bootstrap CIs. PSNR gains increase from about
+  $+0.8$\dB at L1 to $+2.5$/$+3.3$\dB at L4. The LPIPS penalty (above zero = worse) appears only on mild images, and
+  the most severe images improve.}
+  \label{fig:severity}
+\end{figure}
+
+\textbf{Severity.} SurgClean categorises the samples into four severity levels for fog and smoke. When grouping test results for each 
+level (Fig.~\ref{fig:severity}), we can see increasing gains from restoration as severity increases. Desmoke gains go from $+0.8$ (L1) to $+3.3$\dB (L4)
+and defog from $+0.7$ to $+2.5$\dB. LPIPS gets worse only on mild images, where the model mostly adds slight blur to an already clear frame.
+Desplash is near zero for every splash type (bile, blood, fat, tissue fluid).
+
+\textbf{Downstream depth.} The overall purpose of restoration is to benefit the performance of downstream perception tasks, so we ran Depth Anything~3
+(DA3-mono-large)~\cite{lin2025da3} on the input, the restored image, and the clean label. The reference is the
+label's depth, warped to each image with its own PWC-Net flow. The absolute relative difference between predicted and ground-truth depth (AbsRel) is then used to evaluate performance.  
+Tab.~\ref{tab:depth} and Fig.~\ref{fig:depth} show clear negative results.
+\textbf{Restoration slightly hurts depth}: AbsRel rises from 0.1157 to 0.1218 
+(Wilcoxon $p\approx10^{-9}$, 64\% of images worse). Looking at the relationship between PSNR gains and depth error, the per-image PSNR shows a 
+weak \emph{positive} correlation ($r=+0.19$). Therefore, larger PSNR gains come with slightly \emph{worse} depth estimation.  
+
+One potential explanation for this could be that raising PSNR might be done through smoothing, which in turn removes important texture and shading information that
+monocular depth networks rely on for their estimations. However, the v2 model also does not improve depth estimation even though it achieves better
+LPIPS scores on top of the PSNR gain. Its clean-subset AbsRel is 0.1240 vs.\ the input's 0.1156
+($p\approx5{\times}10^{-4}$), and on the 357 images clean for all three it is indistinguishable from ConvIR 70k
+($+0.0025$ [$-0.003$, $+0.010$], $p=0.18$). Based on these results, we can see that neither loss preserves the information 
+in the image that is important for accurate depth estimation, and an objective specific to the downstream perception task may be needed
+to see improvements from restoration. Additionally, this also shows that better perceptual similarity does not necessarily mean better 
+downstream depth estimation.
+
+\begin{table}[t]
+\centering
+\small
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrcccc@{}}
+\toprule
+& & \multicolumn{2}{c}{AbsRel$\downarrow$} & \multicolumn{2}{c}{$\delta_{1.25}\uparrow$}\\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+Task & $n$ & Input & ConvIR & Input & ConvIR\\
+\midrule
+Defog    & 105 & \textbf{.1158} & .1200$^{**}$ & \textbf{.8772} & .8709\\
+Desmoke  & 239 & \textbf{.1153} & .1230$^{***}$ & \textbf{.8990} & .8862$^{***}$\\
+Desplash &  22 & .1198 & \textbf{.1163} & .8878 & \textbf{.8886}\\
+All      & 366 & \textbf{.1157} & .1218$^{***}$ & \textbf{.8920} & .8820$^{***}$\\
+\bottomrule
+\end{tabular}
+\caption{\textbf{Downstream monocular depth performance.} For this experiment the clean label is warped to the input and ConvIR output individually.
+Restoration with ConvIR 70k makes depth slightly worse on fog and smoke. Wilcoxon signed-rank test: $^{**}p<10^{-2}$, $^{***}p<10^{-4}$. Unmarked differences are not significant.}
+\label{tab:depth}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig_depth.pdf}
+  \caption{\textbf{Image quality is not depth quality.} Per-image PSNR gain vs.\ change in depth AbsRel (above zero =
+  depth got worse) for ConvIR 70k on 366 clean test images. Most images gain PSNR but estimate depth slightly worse, and 
+  the two are weakly \emph{positively} correlated.}
+  \label{fig:depth}
+\end{figure}
+
+\subsection{Failure cases and training stability}
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig_failures.pdf}
+  \caption{\textbf{Failure cases} (columns: input, output, label; PSNR in dB under the authors' protocol).
+  Top two rows: ConvIR 140k collapses into stripes, yet the collapsed mask gives it 45.1 and 36.8\dB, far above the
+  input. Bottom row: the desplash test image where ConvIR 70k loses the most PSNR. The splash haze over the tissue is
+  only partly removed, and the slight global smoothing costs 1\dB.}
+  \label{fig:failures}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig_stability.pdf}
+  \caption{\textbf{Instability with long training} (v2 loss, three task-sampling exponents $\alpha$). Top: in-training
+  validation macro PSNR (EMA weights; trend only). Bottom: largest gradient norm per 1k iterations (log scale). All
+  three runs improve steadily up to about 70k iterations, then the gradients grow by $10^2$--$10^3\times$ and
+  validation drops (shaded). The task mix does not change this.}
+  \label{fig:stability}
+\end{figure}
+
+There are two main failure modes (shown in Fig.~\ref{fig:failures}) observed with the setup: feature explosion (top image) and splashes
+that are only partially removed (bottom). Fig.~\ref{fig:stability} shows the long runs with the v2 loss trained with task-balanced sampling
+at $\alpha\in\{1,0.5,0\}$. Training is stable across all three until about 70k iterations. After that point, the gradient norms spike and 
+the BatchNorm running variance reaches massive values ($10^7$--$10^8$). The sampling exponent does not seem to affect stability. Using the 
+checkpoint selection process outlined in Sec.~\ref{sec:data}, the collapse can be avoided. 
+
+\subsection{Long v2 training and task balancing}
+\label{sec:v2}
+\begin{table}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2.4pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+& \multicolumn{2}{c}{Validation} & \multicolumn{3}{c}{Test (macro)}\\
+\cmidrule(lr){2-3}\cmidrule(l){4-6}
+Method (iter) & PSNR & LPIPS & PSNR & LPIPS & $\Delta$ vs.\ ConvIR [CI]\\
+\midrule
+Input & 19.79 & .319 & 18.98 & .352 & --\\
+ConvIR (70k) & 20.81 & .334 & 19.99 & .367 & 0\\
+\midrule
+v2, $\alpha{=}1$ (70k) & \textbf{21.22} & \textbf{.308} & 20.27 & .341 & \textbf{+0.33} [.22, .43]\\
+v2, $\alpha{=}0.5$ (60k) & 21.12 & .309 & 20.21 & .340 & +0.28 [.18, .38]\\
+v2, $\alpha{=}0$ (40k) & 21.11 & .308 & \textbf{20.31} & \textbf{.339} & \textbf{+0.33} [.24, .43]\\
+\bottomrule
+\end{tabular}
+\caption{\textbf{v2 loss with task-balanced sampling} (authors' protocol, clean subset, macro over tasks; validation
+193 images, test 489). Each run is at the checkpoint our macro rule selects on validation. $\Delta$ is the paired
+test macro PSNR difference vs.\ ConvIR with the authors' loss, with a 95\% bootstrap CI. The v2 loss helps under
+every sampler, but balancing the tasks ($\alpha<1$) does not.}
+\label{tab:v2}
+\end{table}
+
+The performance of the checkpoints selected with the macro rule for the full-length v2 runs is shown in Tab.~\ref{tab:v2}. The results show 
+\textbf{the v2 loss improves on the authors' loss with every sampler}. On the validation set, we see a gain of $+0.51$\dB macro [0.35, 0.67] at 
+$\alpha{=}1$, and on test a gain of $+0.33$\dB [0.22, 0.43] ($+0.40$ and $+0.44$\dB on defog and desmoke). The test gain is the same under the
+fixed-target protocol ($+0.32$\dB [0.23, 0.42]; v2 is $+1.29$\dB over the input against $+0.95$\dB for ConvIR), so it
+is not an artifact of per-output warping. Additionally, the test LPIPS was able to outperform the input score, which the authors' loss
+did not achieve. Lastly, the v2 checkpoints did not produce any broken outputs or fail to align the predicted and label images (smallest mask 0.59).
+\textbf{Task balancing does not help.} Using $\alpha{=}1$ as the baseline, the paired test macro difference is $-0.06$\dB
+[$-0.11$, $-0.01$] for $\alpha{=}0.5$ and $0.00$\dB [$-0.06$, $+0.05$] for $\alpha{=}0$. We therefore keep $\alpha{=}1$, the run that
+validation selects, as our final model (Tab.~\ref{tab:main}).

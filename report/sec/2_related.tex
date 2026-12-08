@@ -1,0 +1,43 @@
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{Surgical image desmoking and defogging.}
+Early methods of desmoking and defogging adapted physical prior strategies such as the dark channel prior used for dehazing
+outdoor images~\cite{he2011darkchannel}. These priors make assumptions about the environment, which do not hold for the dense, 
+local, rapidly moving smoke commonly seen in surgical settings. Due to the lack of available datasets with real degraded images
+and associated clean frames, learning-based methods were trained mostly on \emph{synthetic} smoke rendered onto clean 
+frames~\cite{bolkar2018deepsmoke,wang2019multiscale}, unpaired data with cycle-consistency~\cite{zhu2017cyclegan,pan2022desmokelap} 
+or with physics-guided translation~\cite{salazar2020desmoking}. These approaches are limited by either a domain gap or a lack
+of a pixel-level target for evaluation. SurgClean~\cite{pei2026surgclean} collects \emph{real} data pairing a degraded frame with
+an unaligned adjacent clean one. It also has samples for the splashing degradation, which has been previously ignored. This project
+builds on this benchmark's code, data, and methodology but differs in two ways. First, we train a single model for restoring all tasks.
+Second, we use a modified loss function and evaluation protocol for scoring the models. 
+
+\paragraph{General-purpose restoration architectures.}
+The state of the art for general-purpose restoration architectures is set by transformer models such as Restormer~\cite{zamir2022restormer}
+and efficient CNNs such as ConvIR~\cite{cui2024convir}. In the SurgClean benchmark, one of the strongest models reported was ConvIR. These
+models are typically trained with a pixel L1 loss on aligned pairs. In our work, results suggest that for misaligned surgical data such as
+the SurgClean dataset, the loss formulation and supervision strategy matter more than the capacity of the network itself for restoration performance.
+
+\paragraph{All-in-one restoration.}
+All-in-one methods train a single network for several degradations. Some use a learned degradation encoder
+(AirNet~\cite{li2022airnet}), some use learnable prompts (PromptIR~\cite{potlapalli2023promptir}) or weather-type
+queries (TransWeather~\cite{valanarasu2022transweather}, and Li~\etal~\cite{li2020allinone}), and some condition on
+vision-language features or instructions (DA-CLIP~\cite{luo2024daclip}, InstructIR~\cite{conde2024instructir}).
+In previous work, these networks are typically evaluated on synthetic or well-aligned benchmarks, which are well-balanced.
+Surgical data differs from this significantly, as labels are misaligned and the available samples are heavily imbalanced based
+on degradation type (\eg desplash is 5\% of the training data). Due to this, we start from a strong single-task backbone with 
+no conditioning to allow any gain to be traced to the data, loss and/or evaluation. We also add and investigate the effects of task-balanced 
+sampling~\cite{arivazhagan2019massively}.
+
+\paragraph{Learning from misaligned pairs.}
+Learning from misaligned pairs has been researched with real-world restoration and super-resolution tasks. CoBi~\cite{zhang2019zoom}
+and the contextual loss~\cite{mechrez2018contextual} are two examples where pixel losses were replaced with feature-matching losses
+to make the loss more tolerant of misalignment. In other work, ppairs are registered with a global alignment or optical flow before 
+computing the loss~\cite{cai2019realsr,sun2018pwcnet}. The SurgClean paper uses the second approach as it warps the label onto the prediction
+with a frozen, pretrained PWC-Net, then masks out any invalid pixels. We are not aware of prior work that analyses how estimating the
+flow from the \emph{prediction} adds a gradient path that the network can exploit in the SurgClean framework. This project presents
+a fixed-target variant that computes the flow once using the degraded input rather than the predicted clean image. This ensures the
+target cannot change during training and forces the network to learn how to restore the image rather than make the image easier to warp.
+We also combine it with a perceptual loss term~\cite{johnson2016perceptual,simonyan2015vgg}, which is less sensitive to misalignment between 
+input and label than L1~\cite{zhang2018lpips}. 

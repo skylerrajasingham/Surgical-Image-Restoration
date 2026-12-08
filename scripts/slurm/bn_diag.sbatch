@@ -2,7 +2,8 @@
 # ConvIR BatchNorm diagnostics on one GPU node (see scripts/analysis/bn_diagnostics.py):
 # BN recalibration of params_ema (variant c) + output range before clamping on the broken test images.
 # Usage: sbatch scripts/slurm/bn_diag.sbatch
-# Cluster rules: do not add --get-user-env or --export to this script (jobs fail to start).
+# The #SBATCH partition/constraint lines are for the UofT CS cluster: adapt them to yours. Logs go to logs/ (tracked,
+# empty). Cluster rules: do not add --get-user-env or --export to this script (jobs fail to start).
 #SBATCH --job-name=bn_diag
 #SBATCH --partition=gpunodes
 #SBATCH --gres=gpu:1
@@ -10,15 +11,15 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=32G
 #SBATCH --time=01:00:00
-#SBATCH --output=/w/20261/srajasin/ci_project/jobs/logs/%x_%j.out
+#SBATCH --output=logs/%x_%j.out
 
 set -euo pipefail
-REPO=/h/460/srajasin/dev/ci_project
+REPO=${SLURM_SUBMIT_DIR:-$(pwd)}  # submit from the repo root
 echo "job $SLURM_JOB_ID on $(hostname) at $(date)"
 cd "$REPO"
 source .venv/bin/activate
 export PYTHONPATH=./:${PYTHONPATH:-}
-export TORCH_HOME=/w/20261/srajasin/ci_project/torch-cache
+export TORCH_HOME=${TORCH_HOME:-$REPO/.cache/torch}  # LPIPS AlexNet / VGG weights
 export PYTHONUNBUFFERED=1
 
 D=scripts/analysis/bn_diagnostics.py
